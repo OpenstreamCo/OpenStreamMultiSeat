@@ -32,6 +32,11 @@ namespace OpenStreamMS.Core.Helpers
         /// <summary>Puerto en que escucha la API REST (defecto: 5000).</summary>
         public int ApiPort                   { get; set; } = 5000;
         /// <summary>
+        /// Desde dónde se abren el panel y la API: "local" (solo este PC), "lan" (este PC y las redes
+        /// locales; por defecto) o "any" (cualquier red). Se cambia desde el panel (Ajustes → Red).
+        /// </summary>
+        public string PanelAccess            { get; set; } = PanelNetworkAccess.Default;
+        /// <summary>
         /// Nivel mínimo de log para todo OpenStreamMS y sus Sunshine: "Info", "Warning",
         /// "Error" u "Off" (nada). Se cambia desde el panel (Más → Ajustes).
         /// </summary>

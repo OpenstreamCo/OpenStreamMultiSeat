@@ -640,6 +640,7 @@
     <div class="settings-layout">
       <nav class="settings-nav" role="tablist" aria-orientation="vertical" data-i18n-aria="settings.title" aria-label="Ajustes">
         <button type="button" role="tab" class="settings-tab" id="settings-tab-appearance" data-pane="appearance" aria-controls="settings-pane-appearance" onclick="settingsPane('appearance')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.4-1.9-.3-.9.2-1.8 1.2-1.8H17a4 4 0 0 0 4-4c0-5.1-4-9.3-9-9.3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7.2" r="1.2" fill="currentColor"/><circle cx="15" cy="7.8" r="1.2" fill="currentColor"/></svg><span data-i18n="appearance.title">Apariencia</span></button>
+        <button type="button" role="tab" class="settings-tab" id="settings-tab-network" data-pane="network" aria-controls="settings-pane-network" onclick="settingsPane('network')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg><span data-i18n="settings.networkSection">Red</span></button>
         <button type="button" role="tab" class="settings-tab" id="settings-tab-log" data-pane="log" aria-controls="settings-pane-log" onclick="settingsPane('log')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg><span data-i18n="settings.logSection">Registro</span></button>
         <button type="button" role="tab" class="settings-tab" id="settings-tab-diag" data-pane="diag" aria-controls="settings-pane-diag" onclick="settingsPane('diag')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span data-i18n="settings.diagSection">Diagnóstico</span></button>
       </nav>
@@ -664,6 +665,22 @@
             <div class="hint" id="effects-hint"></div>
           </div>
           <p class="hint" data-i18n="appearance.local">El tema y los efectos se guardan en este navegador; no cambian lo que ven los demás.</p>
+        </section>
+        <section class="settings-pane" id="settings-pane-network" role="tabpanel" aria-labelledby="settings-tab-network">
+          <h4 class="settings-section" data-i18n="settings.networkSection">Red</h4>
+          <div class="form-row">
+            <label data-i18n="settings.panelAccessLabel">Acceso al panel</label>
+            <div class="level-picker" role="radiogroup" id="settings-panel-access">
+              <label class="level-option"><input type="radio" name="PanelAccess" value="local">
+                <span><strong data-i18n="settings.access.local">Solo este PC</strong><small data-i18n="settings.access.localHint">Solo se abre en este PC. Ni el móvil ni otros equipos pueden entrar.</small></span></label>
+              <label class="level-option"><input type="radio" name="PanelAccess" value="lan">
+                <span><strong data-i18n="settings.access.lan">Redes locales</strong><small data-i18n="settings.access.lanHint">Este PC y los dispositivos de tu red local. Windows solo abre el puerto en redes privadas o de dominio. Por defecto.</small></span></label>
+              <label class="level-option"><input type="radio" name="PanelAccess" value="any">
+                <span><strong data-i18n="settings.access.any">Todas las redes</strong><small data-i18n="settings.access.anyHint">Desde cualquier red, también las públicas, e incluso desde internet si el router reenvía el puerto.</small></span></label>
+            </div>
+            <div class="card-warning hidden" id="panel-access-public" role="status"></div>
+            <div class="hint" data-i18n="settings.panelAccessHint">El panel siempre pide usuario y contraseña. El cambio se aplica al momento. Moonlight y las teles no usan el panel: esto no les afecta.</div>
+          </div>
         </section>
         <section class="settings-pane" id="settings-pane-log" role="tabpanel" aria-labelledby="settings-tab-log">
           <h4 class="settings-section" data-i18n="settings.logSection">Registro</h4>

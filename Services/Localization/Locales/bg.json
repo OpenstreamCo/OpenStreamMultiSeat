@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "Процесът няма достатъчни привилегии (трябва да се изпълни като SYSTEM).",
   "credentials.windowsError": "Windows грешка #{0}.",
   "settings.invalidLogLevel": "Невалидно ниво на лог: използвайте Info, Warning, Error или Off.",
+  "settings.invalidPanelAccess": "Невалиден достъп до панела: използвайте local, lan или any.",
   "session.nameRequired": "Полето 'Name' е задължително.",
   "session.usernameRequired": "Полето 'Username' е задължително.",
   "session.passwordRequired": "Полето 'Password' е задължително.",

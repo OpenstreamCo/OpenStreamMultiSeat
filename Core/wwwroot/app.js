@@ -27,7 +27,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 // dinámicamente por JS se traduzcan inmediatamente.
 window.addEventListener('langchange', () => {
   renderSessions();
-  if (!byId('settings-modal').classList.contains('hidden')) { renderAppearance(); settingsPane(settingsActivePane); }
+  if (!byId('settings-modal').classList.contains('hidden')) { renderAppearance(); settingsPane(settingsActivePane); updatePanelAccessWarning(); }
   if (!byId('orphans-modal').classList.contains('hidden')) renderOrphans();
   fillReuseOptions();
   if (rdpLastStatus) {
@@ -1707,9 +1707,10 @@ function settingsPane(name, focus) {
   document.querySelectorAll('#settings-modal .settings-pane').forEach(pane => {
     pane.hidden = pane.id !== 'settings-pane-' + name;
   });
-  // Solo el nivel de log se guarda con el botón; el tema y los efectos se aplican al momento.
-  byId('settings-save').classList.toggle('hidden', name !== 'log');
-  byId('settings-cancel').textContent = t(name === 'log' ? 'btn.cancel' : 'btn.close');
+  // El nivel de log y el acceso al panel se guardan con el botón; el tema y los efectos se aplican al momento.
+  const saves = name === 'log' || name === 'network';
+  byId('settings-save').classList.toggle('hidden', !saves);
+  byId('settings-cancel').textContent = t(saves ? 'btn.cancel' : 'btn.close');
 }
 // Flechas para moverse entre secciones, como en cualquier lista de pestañas.
 document.addEventListener('keydown', e => {
@@ -1745,11 +1746,62 @@ async function openSettingsModal(pane) {
   const st = await res.json();
   const radio = document.querySelector(`#settings-log-level input[value="${st.logLevel}"]`);
   if (radio) radio.checked = true;
+  const access = document.querySelector(`#settings-panel-access input[value="${st.panelAccess}"]`);
+  if (access) access.checked = true;
+  updatePanelAccessWarning();
+  loadPanelAccess();
   show('settings-modal');
   document.querySelector('#settings-modal .settings-tab[aria-selected="true"]').focus();
 }
 
+// ── Acceso al panel (Ajustes → Red): solo este PC, redes locales o todas ──
+let panelAccessInfo = null;
+
+async function loadPanelAccess() {
+  const res = await api('GET', '/api/settings/panel-access');
+  if (!res || !res.ok) return;
+  panelAccessInfo = await res.json();
+  const radio = document.querySelector(`#settings-panel-access input[value="${panelAccessInfo.access}"]`);
+  if (radio) radio.checked = true;
+  updatePanelAccessWarning();
+}
+
+// Con "redes locales", Windows no abre el puerto en las redes que trata como públicas: se dice cuáles.
+function updatePanelAccessWarning() {
+  const note = byId('panel-access-public');
+  if (!note) return;
+  const sel = document.querySelector('#settings-panel-access input:checked');
+  const networks = (panelAccessInfo && panelAccessInfo.publicNetworks) || [];
+  const visible = !!sel && sel.value === 'lan' && networks.length > 0;
+  note.classList.toggle('hidden', !visible);
+  note.textContent = visible ? t('settings.panelAccessPublic', { networks: networks.join(', ') }) : '';
+}
+document.addEventListener('change', e => { if (e.target.name === 'PanelAccess') updatePanelAccessWarning(); });
+
+async function savePanelAccess() {
+  const sel = document.querySelector('#settings-panel-access input:checked');
+  if (!sel) return;
+  if (panelAccessInfo && sel.value === panelAccessInfo.access) { hide('settings-modal'); return; }
+  // Desde el móvil u otro equipo: avisar si el cambio le deja fuera.
+  if (panelAccessInfo && !panelAccessInfo.callerKeeps.includes(sel.value) &&
+      !await ask(t('settings.panelAccessConfirmLose'), { danger: true, ok: t('settings.access.' + sel.value) })) return;
+  const btn = byId('settings-save');
+  btn.disabled = true;
+  try {
+    const res = await api('PUT', '/api/settings/panel-access', { access: sel.value });
+    if (!res) return;
+    if (!res.ok) { toast(await I18n.responseError(res) || t('toast.connectionError'), true); return; }
+    panelAccessInfo = await res.json();
+    hide('settings-modal');
+    if (panelAccessInfo.firewallOk) toast(t('settings.panelAccessSaved', { access: t('settings.access.' + sel.value) }));
+    else toast(t('settings.panelAccessFirewall'), true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function saveSettings() {
+  if (settingsActivePane === 'network') return savePanelAccess();
   const sel = document.querySelector('#settings-log-level input:checked');
   if (!sel) return;
   if (sel.value === 'Off' &&

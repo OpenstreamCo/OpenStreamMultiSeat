@@ -188,6 +188,7 @@ Edit `service.config.json` in the install directory (created automatically on fi
   "RdpBackground":   true,
   "VddEnabled":      false,
   "ApiPort":         5000,
+  "PanelAccess":     "lan",
   "LogLevel":        "Error",
   "AdminUsername":   "",
   "AdminPasswordHash": "",
@@ -204,6 +205,7 @@ Edit `service.config.json` in the install directory (created automatically on fi
 | `RdpBackground` | `true` | Hide the FreeRDP window (set `false` for debugging) |
 | `VddEnabled` | `false` | Enable virtual display patch in Sunshine's `apps.json` |
 | `ApiPort` | `5000` | Port for the web dashboard and REST API |
+| `PanelAccess` | `lan` | Where the dashboard and REST API can be opened from: `local` (this PC only), `lan` (this PC and local networks; the firewall rule only applies on private and domain networks) or `any` (any network). Also in the dashboard under **More → Settings → Network** |
 | `AdminUsername` | — | Web UI admin username (configured on first run) |
 | `LogLevel` | `Error` | Minimum log level for the service, tray icon, seats and Sunshine: `Info`, `Warning`, `Error` or `Off`. Also in the dashboard under **More → Settings** |
 
@@ -215,6 +217,11 @@ Edit `service.config.json` in the install directory (created automatically on fi
 Open **OpenStreamMS** from the Start menu or the desktop: the dashboard opens in its own window
 (WebView2; without it, in the default browser). It is also at `http://localhost:5000` in any
 browser, phones included.
+
+By default it can be opened from this PC and from devices on the local network. Windows only opens
+its port on networks marked as private or domain: if your home network is marked as public, make it
+private or the dashboard won't open from your phone. **Settings → Network** limits it to this PC only,
+or opens it to any network.
 
 On first access you will be prompted to create admin credentials, and a getting-started guide
 shows what is missing (components, first session, how to connect). After that, the dashboard lets you:

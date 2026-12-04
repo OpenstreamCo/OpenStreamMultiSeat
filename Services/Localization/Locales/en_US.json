@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "The process lacks sufficient privileges (must run as SYSTEM).",
   "credentials.windowsError": "Windows error #{0}.",
   "settings.invalidLogLevel": "Invalid log level: use Info, Warning, Error or Off.",
+  "settings.invalidPanelAccess": "Invalid dashboard access: use local, lan or any.",
   "session.nameRequired": "The 'Name' field is required.",
   "session.usernameRequired": "The 'Username' field is required.",
   "session.passwordRequired": "The 'Password' field is required.",

@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "Proces nie ma wystarczających uprawnień (musi działać jako SYSTEM).",
   "credentials.windowsError": "Błąd Windows #{0}.",
   "settings.invalidLogLevel": "Nieprawidłowy poziom logu: użyj Info, Warning, Error lub Off.",
+  "settings.invalidPanelAccess": "Nieprawidłowy dostęp do panelu: użyj local, lan lub any.",
   "session.nameRequired": "Pole 'Name' jest wymagane.",
   "session.usernameRequired": "Pole 'Username' jest wymagane.",
   "session.passwordRequired": "Pole 'Password' jest wymagane.",
