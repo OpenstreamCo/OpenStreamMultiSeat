@@ -138,7 +138,8 @@ static async Task RunService(string[] args)
     // Raíz del contenido = directorio del exe (para encontrar wwwroot correctamente)
     builder.Host.UseContentRoot(AppDomain.CurrentDomain.BaseDirectory);
     builder.Host.UseWindowsService(options => options.ServiceName = ServiceName);
-    builder.WebHost.UseUrls($"http://0.0.0.0:{config.ApiPort}");
+    // Hardened build: el panel/API solo escucha en loopback (antes 0.0.0.0, accesible desde la red local).
+    builder.WebHost.UseUrls($"http://127.0.0.1:{config.ApiPort}");
 
     builder.Services.AddSingleton(config);
     builder.Services.AddSingleton<StreamSessionService>();
@@ -548,9 +549,10 @@ static void Install(bool silent = false)
     RunSc($"create \"{ServiceName}\" binPath= \"{exePath} --run\" start= auto DisplayName= \"{ServiceDisplay}\"");
     RunSc($"description \"{ServiceName}\" \"{ServiceDesc}\"");
 
-    var apiPort = ServiceConfig.Load().ApiPort;
-    AddApiFirewallRule(apiPort);
-    if (!silent) Console.WriteLine($"[Install] Firewall rule added for port {apiPort} (TCP).");
+    // Hardened build: el panel solo escucha en loopback, no hace falta abrir su puerto en el
+    // firewall; se borra la regla "OpenStreamMS - Web API" que dejara una versión anterior.
+    RemoveApiFirewallRule();
+    if (!silent) Console.WriteLine("[Install] Web API listens on loopback only; no firewall rule added.");
 
     // Drivers de mando: ViGEmBus (mando virtual) y HidHide (aislamiento por sesión)
     foreach (NefariusDriverManager driver in new NefariusDriverManager[] { new ViGEmBusManager(), new HidHideManager() })
@@ -658,13 +660,6 @@ static void RunProcess(string exe, string args)
 {
     using var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true })!;
     p.WaitForExit(120_000);
-}
-
-static void AddApiFirewallRule(int port)
-{
-    const string name = "OpenStreamMS - Web API";
-    RunNetsh($"advfirewall firewall delete rule name=\"{name}\"");
-    RunNetsh($"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=TCP localport={port} profile=any");
 }
 
 static void RemoveApiFirewallRule()
