@@ -114,5 +114,6 @@
   "ext.catalogNotFound": "Този каталог не е в списъка.",
   "ext.catalogEntryMissing": "Каталогът вече не съдържа {0}.",
   "ext.invalidPackage": "Пакетът не е валидно разширение: {0}",
+  "ext.localNoUpdate": "'{0}' е инсталирано от .zip файл: за да го обновите, инсталирайте по-нов .zip.",
   "ext.noManifest": "Пакетът няма {0}."
 }

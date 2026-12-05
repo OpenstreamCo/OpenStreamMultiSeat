@@ -10,7 +10,14 @@ namespace OpenStreamMS.Core.Api;
 /// <param name="LogLevel">Nivel mínimo de log: Info, Warning, Error u Off.</param>
 /// <param name="WhatsNewDismissed">Versión de las novedades que no se vuelve a abrir sola; vacío = ninguna.</param>
 /// <param name="PanelAccess">Desde dónde se abre el panel: local (solo este PC), lan (y las redes locales) o any (cualquier red).</param>
-public record SettingsResponse(string LogLevel, string WhatsNewDismissed = "", string PanelAccess = PanelNetworkAccess.Default);
+/// <param name="UsageMonitoring">Medir el uso de CPU, GPU y encoder (gráficas del panel y del HUD).</param>
+/// <param name="TrayIcon">Icono de OpenStreamMS en la bandeja del sistema.</param>
+/// <param name="TrayIconInSessions">El icono también en las sesiones de stream y los puestos.</param>
+public record SettingsResponse(string LogLevel, string WhatsNewDismissed = "", string PanelAccess = PanelNetworkAccess.Default,
+                               bool UsageMonitoring = true, bool TrayIcon = true, bool TrayIconInSessions = true);
+
+/// <summary>Ajustes generales; lo que va a null no cambia.</summary>
+public record GeneralSettingsRequest(bool? UsageMonitoring, bool? TrayIcon, bool? TrayIconInSessions);
 
 public record SetLogLevelRequest(string LogLevel);
 
@@ -42,7 +49,8 @@ public record NetworkInfoResponse(string HostName, List<string> Addresses);
 public static class SettingsEndpoints
 {
     private static SettingsResponse Settings(ServiceConfig cfg) =>
-        new(cfg.LogThreshold.ToString(), cfg.WhatsNewDismissed, PanelNetworkAccess.Normalize(cfg.PanelAccess));
+        new(cfg.LogThreshold.ToString(), cfg.WhatsNewDismissed, PanelNetworkAccess.Normalize(cfg.PanelAccess),
+            cfg.UsageMonitoring, cfg.TrayIcon, cfg.TrayIconInSessions);
 
     private static PanelAccessResponse PanelAccess(ServiceConfig cfg, HttpContext ctx, bool firewallOk = true) =>
         new(PanelNetworkAccess.Normalize(cfg.PanelAccess), cfg.ApiPort, PanelNetworkAccess.PublicNetworks(),
@@ -84,6 +92,32 @@ public static class SettingsEndpoints
                  return Results.Ok(Settings(cfg));
              })
              .WithSummary("No volver a abrir solas las novedades de esta versión del panel, en ningún navegador.");
+
+        group.MapPut("/general", (GeneralSettingsRequest req, ServiceConfig cfg) =>
+             {
+                 bool changed = false, tray = false;
+                 if (req.UsageMonitoring is { } usage && usage != cfg.UsageMonitoring)
+                 {
+                     cfg.UsageMonitoring = usage;
+                     changed = true;
+                     Logger.Log($"[Settings] Medir el uso: {(usage ? "sí" : "no")}.");
+                 }
+                 if (req.TrayIcon is { } icon && icon != cfg.TrayIcon) { cfg.TrayIcon = icon; changed = tray = true; }
+                 if (req.TrayIconInSessions is { } inSessions && inSessions != cfg.TrayIconInSessions)
+                 {
+                     cfg.TrayIconInSessions = inSessions;
+                     changed = tray = true;
+                 }
+                 if (changed) cfg.Save();
+                 if (tray)
+                 {
+                     // Los iconos lo leen del registro cada 5 s: se quitan (o vuelven, en la consola) solos.
+                     ServiceConfig.PublishTrayIcon(cfg);
+                     Logger.Log($"[Settings] Icono de bandeja: {cfg.TrayIconMode}.");
+                 }
+                 return Results.Ok(Settings(cfg));
+             })
+             .WithSummary("Medir el uso del equipo e icono de bandeja (en la consola, o también en sesiones y puestos).");
 
         group.MapPut("/logging", (SetLogLevelRequest req, ServiceConfig cfg) =>
              {

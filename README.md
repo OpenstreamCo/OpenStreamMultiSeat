@@ -208,6 +208,9 @@ Edit `service.config.json` in the install directory (created automatically on fi
 | `PanelAccess` | `lan` | Where the dashboard and REST API can be opened from: `local` (this PC only), `lan` (this PC and local networks; the firewall rule only applies on private and domain networks) or `any` (any network). Also in the dashboard under **More → Settings → Network** |
 | `AdminUsername` | — | Web UI admin username (configured on first run) |
 | `LogLevel` | `Error` | Minimum log level for the service, tray icon, seats and Sunshine: `Info`, `Warning`, `Error` or `Off`. Also in the dashboard under **More → Settings** |
+| `UsageMonitoring` | `true` | Measure CPU, GPU and encoder usage for the dashboard and the HUD (only while someone is looking). `false` never measures. Also under **More → Settings → General** |
+| `TrayIcon` | `true` | Show the tray icon. When off, the one on the PC's own desktop keeps running hidden (it hosts the local seats) and the others close. Also under **More → Settings → General** |
+| `TrayIconInSessions` | `true` | Also show the tray icon in stream sessions and local seats, not only on the PC's own desktop |
 
 </details>
 
@@ -364,6 +367,8 @@ The tray icon (`OpenStreamMS.exe --tray`) runs in the user's desktop session and
 - **Double-click** → opens the dashboard
 - **Right-click** → sessions and local seats with a coloured state dot and an on/off action each, and *Open web interface*
 - **Notifications** → a Windows notification when Moonlight or a WebRTC TV waits for a PIN; clicking it opens that session's pairing dialog
+
+To hide it everywhere, or only in stream sessions and local seats so their users don't see it, use **More → Settings → General** in the dashboard. It goes away within a few seconds; the dashboard still opens from the Start menu or a browser.
 
 The menu follows the Windows language (all 22 supported languages: English, Spanish, French, Portuguese, German, Russian, Ukrainian, Bulgarian, Czech, Hungarian, Italian, Japanese, Korean, Polish, Swedish, Turkish, Vietnamese, Chinese Simplified, Chinese Traditional, plus regional variants). The tray icon is registered at Windows startup automatically during installation.
 

@@ -75,7 +75,11 @@ document.addEventListener('visibilitychange', () => {
 async function api(method, path, body) {
   try {
     const opts = { method, credentials: 'same-origin', headers: {} };
-    if (body !== undefined) {
+    if (body instanceof Blob) {
+      // Un fichero (p. ej. el .zip de una extensión) va tal cual, sin JSON.
+      opts.headers['Content-Type'] = body.type || 'application/octet-stream';
+      opts.body = body;
+    } else if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
     }
@@ -1695,7 +1699,7 @@ document.addEventListener('windowsappearance', () => {
 });
 
 // Secciones de la ventana de ajustes (pestañas a la izquierda; arriba en el móvil).
-let settingsActivePane = 'appearance';
+let settingsActivePane = 'general';
 function settingsPane(name, focus) {
   settingsActivePane = name;
   document.querySelectorAll('#settings-modal .settings-tab').forEach(tab => {
@@ -1707,7 +1711,7 @@ function settingsPane(name, focus) {
   document.querySelectorAll('#settings-modal .settings-pane').forEach(pane => {
     pane.hidden = pane.id !== 'settings-pane-' + name;
   });
-  // El nivel de log y el acceso al panel se guardan con el botón; el tema y los efectos se aplican al momento.
+  // El nivel de log y el acceso al panel se guardan con el botón; lo demás se aplica al momento.
   const saves = name === 'log' || name === 'network';
   byId('settings-save').classList.toggle('hidden', !saves);
   byId('settings-cancel').textContent = t(saves ? 'btn.cancel' : 'btn.close');
@@ -1750,6 +1754,7 @@ async function openSettingsModal(pane) {
   if (access) access.checked = true;
   updatePanelAccessWarning();
   loadPanelAccess();
+  renderGeneralSettings(st);
   show('settings-modal');
   document.querySelector('#settings-modal .settings-tab[aria-selected="true"]').focus();
 }
@@ -1798,6 +1803,36 @@ async function savePanelAccess() {
   } finally {
     btn.disabled = false;
   }
+}
+
+// Ajustes generales (medir el uso, icono de bandeja): se guardan al cambiar cada interruptor.
+function renderGeneralSettings(st) {
+  byId('set-usage-monitoring').checked = st.usageMonitoring !== false;
+  byId('set-tray-icon').checked = st.trayIcon !== false;
+  byId('set-tray-sessions').checked = st.trayIconInSessions !== false;
+  // Sin icono no hay dónde ponerlo: lo de las sesiones queda en espera, con su valor guardado.
+  byId('set-tray-sessions').disabled = st.trayIcon === false;
+}
+
+async function saveGeneralSetting(key, input) {
+  const on = input.checked;
+  const boxes = ['set-usage-monitoring', 'set-tray-icon', 'set-tray-sessions'].map(byId);
+  const was = boxes.map(b => b.disabled);
+  boxes.forEach(b => { b.disabled = true; });
+  let st = null;
+  try {
+    const res = await api('PUT', '/api/settings/general', { [key]: on });
+    if (res && res.ok) st = await res.json();
+    else if (res) toast(await I18n.responseError(res) || t('toast.connectionError'), true);
+  } catch {
+    toast(t('toast.connectionError'), true);
+  }
+  boxes.forEach((b, i) => { b.disabled = was[i]; });
+  if (!st) { input.checked = !on; return; }
+  renderGeneralSettings(st);
+  Metrics.setEnabled(st.usageMonitoring !== false);
+  if (key === 'usageMonitoring' && on) Metrics.poll();
+  toast(t('settings.generalSaved'));
 }
 
 async function saveSettings() {

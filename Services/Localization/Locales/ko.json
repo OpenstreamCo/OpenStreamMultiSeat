@@ -114,5 +114,6 @@
   "ext.catalogNotFound": "해당 카탈로그가 목록에 없습니다.",
   "ext.catalogEntryMissing": "카탈로그에 더 이상 {0}이(가) 없습니다.",
   "ext.invalidPackage": "패키지가 유효한 확장이 아닙니다: {0}",
+  "ext.localNoUpdate": "'{0}'은(는) .zip 파일에서 설치되었습니다. 업데이트하려면 더 새로운 .zip을 설치하세요.",
   "ext.noManifest": "패키지에 {0}이(가) 없습니다."
 }

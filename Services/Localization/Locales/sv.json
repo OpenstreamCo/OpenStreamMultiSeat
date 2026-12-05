@@ -114,5 +114,6 @@
   "ext.catalogNotFound": "Den katalogen finns inte i listan.",
   "ext.catalogEntryMissing": "Katalogen listar inte längre {0}.",
   "ext.invalidPackage": "Paketet är inte ett giltigt tillägg: {0}",
+  "ext.localNoUpdate": "'{0}' installerades från en .zip-fil: installera en nyare .zip för att uppdatera det.",
   "ext.noManifest": "Paketet saknar {0}."
 }

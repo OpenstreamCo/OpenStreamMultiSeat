@@ -114,5 +114,6 @@
   "ext.catalogNotFound": "そのカタログは一覧にありません。",
   "ext.catalogEntryMissing": "カタログに {0} が含まれなくなりました。",
   "ext.invalidPackage": "パッケージは有効な拡張機能ではありません: {0}",
+  "ext.localNoUpdate": "「{0}」は .zip ファイルからインストールされました。更新するには、新しい .zip をインストールしてください。",
   "ext.noManifest": "パッケージに {0} がありません。"
 }

@@ -114,5 +114,6 @@
   "ext.catalogNotFound": "Danh mục đó không có trong danh sách.",
   "ext.catalogEntryMissing": "Danh mục không còn liệt kê {0}.",
   "ext.invalidPackage": "Gói không phải là tiện ích mở rộng hợp lệ: {0}",
+  "ext.localNoUpdate": "'{0}' được cài đặt từ một tệp .zip: để cập nhật, hãy cài đặt một tệp .zip mới hơn.",
   "ext.noManifest": "Gói không có {0}."
 }

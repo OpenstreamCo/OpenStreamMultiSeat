@@ -114,5 +114,6 @@
   "ext.catalogNotFound": "該目錄不在清單中。",
   "ext.catalogEntryMissing": "目錄中已不再列出 {0}。",
   "ext.invalidPackage": "套件不是有效的擴充功能：{0}",
+  "ext.localNoUpdate": "「{0}」是從 .zip 檔案安裝的：若要更新，請安裝較新的 .zip。",
   "ext.noManifest": "套件中沒有 {0}。"
 }

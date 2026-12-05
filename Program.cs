@@ -130,6 +130,7 @@ static async Task RunService(string[] args)
     SecureFile.RestrictToAdmins(Path.Combine(programData, "state"));
     SecureFile.RestrictToAdmins(Path.Combine(programData, "state-index"));
     ServiceConfig.PublishApiPort(config.ApiPort);
+    ServiceConfig.PublishTrayIcon(config);
     // "Una sesión por usuario" de Windows: si una caída la dejó a 0 en medio de una conexión, como estaba.
     SingleSessionPerUser.RestoreSaved();
 
@@ -411,6 +412,12 @@ static async Task RunService(string[] args)
 
 static void RunTray(bool showWindow = false)
 {
+    // Ajuste "Icono en la bandeja" (panel → Ajustes): en una sesión de stream o un puesto donde no
+    // debe verse, al iniciar sesión no se arranca. En la consola sí: sin icono, presenta los puestos.
+    if (!showWindow && !TrayApp.IconWanted() &&
+        !OpenStreamMS.Core.Helpers.LocalCaller.IsInConsoleSession(Environment.ProcessId))
+        return;
+
     using var mutex = new Mutex(true, "OpenStreamMS_Tray", out var isNew);
     if (!isNew)
     {
