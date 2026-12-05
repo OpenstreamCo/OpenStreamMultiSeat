@@ -69,6 +69,7 @@ public class GeneralSettingsTests
         builder.WebHost.UseTestServer();
         var cfg = new ServiceConfig();
         builder.Services.AddSingleton(cfg);
+        builder.Services.AddSingleton(new PanelListenAddress("http://127.0.0.1:5000"));   // la usa /panel-access
         await using var app = builder.Build();
         app.MapSettingsApi();
         await app.StartAsync();
