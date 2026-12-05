@@ -142,7 +142,7 @@
         <span class="toolbar-title"><span data-i18n="toolbar.extensions">Extensiones</span> — <strong id="ext-count">0</strong></span>
         <div class="toolbar-actions">
           <button class="btn btn-ghost btn-sm" type="button" onclick="openCatalogs()" data-i18n="ext.catalogs">Catálogos</button>
-          <button class="btn btn-primary btn-sm" type="button" onclick="openExtInstall()" data-i18n="ext.installLink">+ Instalar desde enlace</button>
+          <button class="btn btn-primary btn-sm" type="button" onclick="openExtInstall()" data-i18n="ext.installLink">+ Instalar desde enlace o .zip</button>
         </div>
       </div>
       <div class="ext-categories hidden" id="ext-categories" role="toolbar" data-i18n-aria="ext.categories" aria-label="Categorías"></div>
@@ -721,6 +721,11 @@
           <input type="text" id="ext-link" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo">
         </div>
         <p class="muted" data-i18n="ext.linkHint">Un repositorio, una carpeta (…/tree/rama/carpeta) o una release (…/releases/tag/v1).</p>
+        <div class="ext-zip-row">
+          <button class="btn btn-ghost btn-sm" type="button" id="ext-zip-btn" onclick="byId('ext-zip').click()" data-i18n="ext.zipChoose">Elegir un .zip…</button>
+          <span class="muted" data-i18n="ext.zipHint">O un paquete .zip con osms-extension.json en la raíz. También puedes soltarlo aquí.</span>
+          <input type="file" id="ext-zip" accept=".zip" class="hidden" onchange="checkExtZip(this.files[0]); this.value = ''">
+        </div>
       </form>
       <div id="ext-preview" class="ext-preview"></div>
       <div id="ext-op" class="hidden">

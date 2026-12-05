@@ -113,5 +113,6 @@
   "ext.catalogNotFound": "Ez a katalógus nem szerepel a listában.",
   "ext.catalogEntryMissing": "A katalógus már nem tartalmazza ezt: {0}.",
   "ext.invalidPackage": "A csomag nem érvényes bővítmény: {0}",
+  "ext.localNoUpdate": "A(z) '{0}' egy .zip fájlból lett telepítve: a frissítéshez telepíts egy újabb .zip-et.",
   "ext.noManifest": "A csomagban nincs {0}."
 }

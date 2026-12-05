@@ -113,5 +113,6 @@
   "ext.catalogNotFound": "该目录不在列表中。",
   "ext.catalogEntryMissing": "目录中已不再列出 {0}。",
   "ext.invalidPackage": "软件包不是有效的扩展：{0}",
+  "ext.localNoUpdate": "「{0}」是从 .zip 文件安装的：要更新它，请安装更新的 .zip。",
   "ext.noManifest": "软件包中没有 {0}。"
 }
