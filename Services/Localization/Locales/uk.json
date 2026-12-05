@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "Процес не має достатніх привілеїв (повинен запускатися як SYSTEM).",
   "credentials.windowsError": "Помилка Windows #{0}.",
   "settings.invalidLogLevel": "Неправильний рівень логу: використовуйте Info, Warning, Error або Off.",
+  "settings.invalidPanelAccess": "Неприпустимий доступ до панелі: використовуйте local, lan або any.",
   "session.nameRequired": "Поле 'Name' обов'язкове.",
   "session.usernameRequired": "Поле 'Username' обов'язкове.",
   "session.passwordRequired": "Поле 'Password' обов'язкове.",

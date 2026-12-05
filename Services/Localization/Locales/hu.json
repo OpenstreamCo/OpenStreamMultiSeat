@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "A folyamatnak nincs elég jogosultsága (SYSTEM-ként kell futnia).",
   "credentials.windowsError": "Windows hiba #{0}.",
   "settings.invalidLogLevel": "Érvénytelen naplószint: Info, Warning, Error vagy Off használata.",
+  "settings.invalidPanelAccess": "Érvénytelen hozzáférés a vezérlőpulthoz: local, lan vagy any használata.",
   "session.nameRequired": "A 'Name' mező kötelező.",
   "session.usernameRequired": "A 'Username' mező kötelező.",
   "session.passwordRequired": "A 'Password' mező kötelező.",

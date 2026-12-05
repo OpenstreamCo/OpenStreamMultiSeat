@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "进程权限不足 (必须作为 SYSTEM 运行)。",
   "credentials.windowsError": "Windows 错误 #{0}。",
   "settings.invalidLogLevel": "无效的日志级别: 请使用 Info、Warning、Error 或 Off。",
+  "settings.invalidPanelAccess": "无效的面板访问：请使用 local、lan 或 any。",
   "session.nameRequired": "'Name' 字段为必填。",
   "session.usernameRequired": "'Username' 字段为必填。",
   "session.passwordRequired": "'Password' 字段为必填。",

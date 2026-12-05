@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "Quy trình không có đủ đặc quyền (phải chạy với SYSTEM).",
   "credentials.windowsError": "Lỗi Windows #{0}.",
   "settings.invalidLogLevel": "Mức nhật ký không hợp lệ: dùng Info, Warning, Error hoặc Off.",
+  "settings.invalidPanelAccess": "Truy cập bảng điều khiển không hợp lệ: dùng local, lan hoặc any.",
   "session.nameRequired": "Trường 'Name' là bắt buộc.",
   "session.usernameRequired": "Trường 'Username' là bắt buộc.",
   "session.passwordRequired": "Trường 'Password' là bắt buộc.",

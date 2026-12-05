@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "İşlemin yeterli ayrıcalığı yok (SYSTEM olarak çalışmalı).",
   "credentials.windowsError": "Windows hatası #{0}.",
   "settings.invalidLogLevel": "Geçersiz günlük seviyesi: Info, Warning, Error veya Off kullanın.",
+  "settings.invalidPanelAccess": "Geçersiz panel erişimi: local, lan veya any kullanın.",
   "session.nameRequired": "'Name' alanı zorunludur.",
   "session.usernameRequired": "'Username' alanı zorunludur.",
   "session.passwordRequired": "'Password' alanı zorunludur.",

@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "El proceso no tiene privilegios suficientes (requiere ejecutarse como SYSTEM).",
   "credentials.windowsError": "Error de Windows #{0}.",
   "settings.invalidLogLevel": "Nivel de log no válido: usa Info, Warning, Error u Off.",
+  "settings.invalidPanelAccess": "Accès au tableau de bord non valide : utilisez local, lan ou any.",
   "session.nameRequired": "Le champ 'Name' est obligatoire.",
   "session.usernameRequired": "Le champ 'Username' est obligatoire.",
   "session.passwordRequired": "Le champ 'Password' est obligatoire.",

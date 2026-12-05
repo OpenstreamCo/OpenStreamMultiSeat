@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "프로세스에 충분한 권한이 없습니다 (SYSTEM으로 실행해야 함).",
   "credentials.windowsError": "Windows 오류 #{0}.",
   "settings.invalidLogLevel": "잘못된 로그 레벨: Info, Warning, Error 또는 Off를 사용하세요.",
+  "settings.invalidPanelAccess": "잘못된 패널 접근: local, lan 또는 any를 사용하세요.",
   "session.nameRequired": "'Name' 필드는 필수입니다.",
   "session.usernameRequired": "'Username' 필드는 필수입니다.",
   "session.passwordRequired": "'Password' 필드는 필수입니다。",

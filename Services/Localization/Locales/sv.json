@@ -28,6 +28,7 @@
   "credentials.insufficientPrivileges": "Processen har inte tillräckliga behörigheter (måste köras som SYSTEM).",
   "credentials.windowsError": "Windows-fel #{0}.",
   "settings.invalidLogLevel": "Ogiltig loggnivå: använd Info, Warning, Error eller Off.",
+  "settings.invalidPanelAccess": "Ogiltig åtkomst till panelen: använd local, lan eller any.",
   "session.nameRequired": "Fältet 'Name' är obligatoriskt.",
   "session.usernameRequired": "Fältet 'Username' är obligatoriskt.",
   "session.passwordRequired": "Fältet 'Password' är obligatoriskt.",
