@@ -113,5 +113,6 @@
   "ext.catalogNotFound": "Bu katalog listede yok.",
   "ext.catalogEntryMissing": "Katalog artık {0} içermiyor.",
   "ext.invalidPackage": "Paket geçerli bir uzantı değil: {0}",
+  "ext.localNoUpdate": "'{0}' bir .zip dosyasından yüklendi: güncellemek için daha yeni bir .zip yükleyin.",
   "ext.noManifest": "Pakette {0} yok."
 }

@@ -75,7 +75,11 @@ document.addEventListener('visibilitychange', () => {
 async function api(method, path, body) {
   try {
     const opts = { method, credentials: 'same-origin', headers: {} };
-    if (body !== undefined) {
+    if (body instanceof Blob) {
+      // Un fichero (p. ej. el .zip de una extensión) va tal cual, sin JSON.
+      opts.headers['Content-Type'] = body.type || 'application/octet-stream';
+      opts.body = body;
+    } else if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
     }

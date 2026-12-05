@@ -113,5 +113,6 @@
   "ext.catalogNotFound": "Ce catalogue n'est pas dans la liste.",
   "ext.catalogEntryMissing": "Le catalogue ne liste plus {0}.",
   "ext.invalidPackage": "Le paquet n'est pas une extension valide : {0}",
+  "ext.localNoUpdate": "'{0}' a été installée depuis un fichier .zip : pour la mettre à jour, installez un .zip plus récent.",
   "ext.noManifest": "Le paquet ne contient pas de {0}."
 }

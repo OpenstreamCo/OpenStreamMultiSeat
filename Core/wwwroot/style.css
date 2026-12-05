@@ -2289,6 +2289,9 @@ input[type="password"]:focus-visible, input[type="search"]:focus-visible {
 .ext-link-row label { display: block; font-weight: 600; margin-bottom: .35rem; }
 .ext-link-input { display: flex; gap: .5rem; }
 .ext-link-input input { flex: 1; min-width: 0; }
+.ext-zip-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: .6rem; }
+.ext-zip-row .muted { flex: 1; min-width: 12rem; }
+#ext-install-modal .modal.is-dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .ext-preview { margin-top: .8rem; display: grid; gap: .75rem; }
 .ext-preview-head h4 { margin: 0 0 .25rem; }
 .ext-kvs { display: grid; gap: .35rem; }
