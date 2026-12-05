@@ -115,17 +115,19 @@ public class PanelNetworkAccessTests
         Assert.Empty(PanelNetworkAccess.FirewallAddArgs("local", 5000));
 
     [Fact]
-    public void Local_networks_open_the_port_only_on_private_networks_and_to_local_addresses()
+    public void Local_networks_open_the_port_on_every_profile_but_only_to_local_addresses()
     {
+        // Many home networks are "public" in Windows: limiting the rule to private and domain
+        // profiles left the phone on the same wifi out.
         var args = PanelNetworkAccess.FirewallAddArgs("lan", 5000);
         Assert.NotEmpty(args);
         Assert.All(args, a =>
         {
             Assert.Contains("localport=5000", a);
-            Assert.Contains("profile=private,domain", a);
+            Assert.Contains("profile=any", a);
             Assert.Contains("remoteip=", a);
             Assert.Contains("192.168.0.0/16", a);
-            Assert.DoesNotContain("profile=any", a);
+            Assert.DoesNotContain("private", a);
         });
         Assert.Contains("remoteip=localsubnet,", args[0]);
     }

@@ -26,10 +26,9 @@ public record SetPanelAccessRequest(string Access);
 
 /// <param name="Access">Modo actual: local, lan o any.</param>
 /// <param name="Port">Puerto del panel.</param>
-/// <param name="PublicNetworks">Redes con salida a internet que Windows trata como públicas: con "lan" no se abre el puerto en ellas.</param>
 /// <param name="CallerKeeps">Modos en los que quien pregunta seguiría pudiendo abrir el panel.</param>
 /// <param name="FirewallOk">false si al cambiarlo no se pudo poner la regla del firewall.</param>
-public record PanelAccessResponse(string Access, int Port, List<string> PublicNetworks, List<string> CallerKeeps, bool FirewallOk = true);
+public record PanelAccessResponse(string Access, int Port, List<string> CallerKeeps, bool FirewallOk = true);
 
 /// <param name="Theme">Tema del panel (system, windows, dark, light, nord…), para el HUD.</param>
 public record SetPanelThemeRequest(string Theme);
@@ -53,7 +52,7 @@ public static class SettingsEndpoints
             cfg.UsageMonitoring, cfg.TrayIcon, cfg.TrayIconInSessions);
 
     private static PanelAccessResponse PanelAccess(ServiceConfig cfg, HttpContext ctx, bool firewallOk = true) =>
-        new(PanelNetworkAccess.Normalize(cfg.PanelAccess), cfg.ApiPort, PanelNetworkAccess.PublicNetworks(),
+        new(PanelNetworkAccess.Normalize(cfg.PanelAccess), cfg.ApiPort,
             PanelNetworkAccess.ModesAllowing(ctx.Connection.RemoteIpAddress), firewallOk);
 
     /// <summary>Temas de theme.js (THEMES).</summary>

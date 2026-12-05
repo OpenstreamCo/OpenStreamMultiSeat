@@ -27,7 +27,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 // dinámicamente por JS se traduzcan inmediatamente.
 window.addEventListener('langchange', () => {
   renderSessions();
-  if (!byId('settings-modal').classList.contains('hidden')) { renderAppearance(); settingsPane(settingsActivePane); updatePanelAccessWarning(); }
+  if (!byId('settings-modal').classList.contains('hidden')) { renderAppearance(); settingsPane(settingsActivePane); }
   if (!byId('orphans-modal').classList.contains('hidden')) renderOrphans();
   fillReuseOptions();
   if (rdpLastStatus) {
@@ -1752,7 +1752,6 @@ async function openSettingsModal(pane) {
   if (radio) radio.checked = true;
   const access = document.querySelector(`#settings-panel-access input[value="${st.panelAccess}"]`);
   if (access) access.checked = true;
-  updatePanelAccessWarning();
   loadPanelAccess();
   renderGeneralSettings(st);
   show('settings-modal');
@@ -1768,20 +1767,7 @@ async function loadPanelAccess() {
   panelAccessInfo = await res.json();
   const radio = document.querySelector(`#settings-panel-access input[value="${panelAccessInfo.access}"]`);
   if (radio) radio.checked = true;
-  updatePanelAccessWarning();
 }
-
-// Con "redes locales", Windows no abre el puerto en las redes que trata como públicas: se dice cuáles.
-function updatePanelAccessWarning() {
-  const note = byId('panel-access-public');
-  if (!note) return;
-  const sel = document.querySelector('#settings-panel-access input:checked');
-  const networks = (panelAccessInfo && panelAccessInfo.publicNetworks) || [];
-  const visible = !!sel && sel.value === 'lan' && networks.length > 0;
-  note.classList.toggle('hidden', !visible);
-  note.textContent = visible ? t('settings.panelAccessPublic', { networks: networks.join(', ') }) : '';
-}
-document.addEventListener('change', e => { if (e.target.name === 'PanelAccess') updatePanelAccessWarning(); });
 
 async function savePanelAccess() {
   const sel = document.querySelector('#settings-panel-access input:checked');

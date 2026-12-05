@@ -146,18 +146,19 @@ public static class PanelNetworkAccess
 
     /// <summary>
     /// Argumentos de netsh para crear la regla, de mejor a peor (el primero que funcione vale).
-    /// Vacío con <see cref="ThisPc"/>: no se abre nada. Con redes locales, solo en redes privadas o
-    /// de dominio (en una red pública, como un wifi de cafetería, no) y solo desde direcciones
-    /// locales; "localsubnet" añade el segmento de cada tarjeta, por si netsh no lo admite en lista
-    /// hay una segunda forma solo con los rangos. Con cualquier red, en todos los perfiles.
+    /// Vacío con <see cref="ThisPc"/>: no se abre nada. Con redes locales, en todos los perfiles pero
+    /// solo desde direcciones locales: muchas redes de casa están marcadas como públicas en Windows y
+    /// limitarlo a las privadas dejaba fuera al móvil del mismo wifi. "localsubnet" añade el segmento
+    /// de cada tarjeta; por si netsh no lo admite en lista, hay una segunda forma solo con los rangos.
+    /// Con cualquier red, en todos los perfiles y desde cualquier dirección.
     /// </summary>
     public static string[] FirewallAddArgs(string? mode, int port)
     {
         var add = $"advfirewall firewall add rule name=\"{FirewallRuleName}\" dir=in action=allow protocol=TCP localport={port}";
         return Normalize(mode) switch
         {
-            LocalNetworks => [$"{add} profile=private,domain remoteip=localsubnet,{LocalRanges}",
-                              $"{add} profile=private,domain remoteip={LocalRanges}"],
+            LocalNetworks => [$"{add} profile=any remoteip=localsubnet,{LocalRanges}",
+                              $"{add} profile=any remoteip={LocalRanges}"],
             AnyNetwork    => [$"{add} profile=any"],
             _             => [],
         };
@@ -176,31 +177,6 @@ public static class PanelNetworkAccess
 
     public static void RemoveFirewallRule() =>
         RunNetsh($"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
-
-    /// <summary>
-    /// Nombres de las redes conectadas a internet que Windows trata como públicas: en ellas la regla
-    /// de "redes locales" no abre el puerto. Las que solo llegan a la red local (VirtualBox, una
-    /// VPN sin salida…) no cuentan: suelen ser públicas sin que nadie entre por ellas. Vacío si no se sabe.
-    /// </summary>
-    public static List<string> PublicNetworks()
-    {
-        var names = new List<string>();
-        try
-        {
-            // NetworkListManager (netlistmgr.h), por IDispatch.
-            var type = Type.GetTypeFromCLSID(new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B"));
-            if (type is null) return names;
-            dynamic nlm = Activator.CreateInstance(type)!;
-            foreach (dynamic network in nlm.GetNetworks(1))             // NLM_ENUM_NETWORK_CONNECTED
-            {
-                if ((int)network.GetCategory() != 0) continue;          // NLM_NETWORK_CATEGORY_PUBLIC
-                if (!(bool)network.IsConnectedToInternet) continue;
-                names.Add((string)network.GetName());
-            }
-        }
-        catch { /* sin el servicio de listas de redes: no se avisa */ }
-        return names;
-    }
 
     static int RunNetsh(string args)
     {
