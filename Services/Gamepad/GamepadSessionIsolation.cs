@@ -1435,17 +1435,26 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
 
         /// <summary>
         /// Mando o joystick: un nodo XUSB/Xbox One, o una colección HID de juego
-        /// (id compatible HID_DEVICE_SYSTEM_GAME). Teclados y ratones no lo son.
+        /// (HID_DEVICE_SYSTEM_GAME). Teclados y ratones no lo son.
         /// </summary>
         public static bool IsGameController(string deviceId) => ClassGuid(deviceId) switch
         {
             { } c when c.Equals(XnaCompositeClass, StringComparison.OrdinalIgnoreCase)
                     || c.Equals(XboxCompositeClass, StringComparison.OrdinalIgnoreCase) => true,
             { } c when c.Equals(HidClass, StringComparison.OrdinalIgnoreCase) =>
-                RegistryStrings(deviceId, CM_DRP_COMPATIBLEIDS)
-                    .Any(id => id.Equals("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase)),
+                IsGameCollection(HardwareIds(deviceId).Concat(CompatibleIds(deviceId))),
             _ => false,
         };
+
+        /// <summary>
+        /// Ids de una colección HID de juego. hidclass pone HID_DEVICE_SYSTEM_GAME entre los ids de
+        /// hardware de la colección (con HID_DEVICE_UP:0001_U:0005 y HID_DEVICE), y la colección no
+        /// trae ids compatibles: mirando solo estos, ningún mando HID (DualSense, DualShock 4,
+        /// Joy-Con…, ni por USB ni por Bluetooth) salía en el inventario ni se ocultaba con HidHide;
+        /// solo los XInput, que van por su clase. Se miran los dos por si algún driver lo pone ahí.
+        /// </summary>
+        internal static bool IsGameCollection(IEnumerable<string> ids) =>
+            ids.Any(id => id.Equals("HID_DEVICE_SYSTEM_GAME", StringComparison.OrdinalIgnoreCase));
 
         public static IEnumerable<string> CompatibleIds(string deviceId) => RegistryStrings(deviceId, CM_DRP_COMPATIBLEIDS);
 

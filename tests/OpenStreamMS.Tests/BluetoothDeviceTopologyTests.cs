@@ -1,4 +1,5 @@
 using OpenStreamMS.Core.Helpers;
+using OpenStreamMS.Services.Gamepad;
 
 namespace OpenStreamMS.Tests;
 
@@ -112,6 +113,53 @@ public class BluetoothDeviceTopologyTests
     [InlineData(LePad, null)]
     public void AddressIsReadOnlyFromKnownDeviceNodeIds(string instanceId, string? address) =>
         Assert.Equal(address, DeviceTopology.AddressIn(instanceId));
+
+    // DualSense por Bluetooth clásico en Windows 11 (ids reales, dirección AC361B0E0201): la radio
+    // es un USB compuesto (Realtek 13D3:3602) y el servicio HID cuelga de su enumerador BTH\MS_BTHBRB.
+    private const string DualSensePad       = @"HID\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002054C_PID&0CE6\C&1D398597&3&0000";
+    private const string DualSenseService   = @"BTHENUM\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6\b&63b6b4e&0&AC361B0E0201_C00000000";
+    private const string ClassicEnumerator  = @"BTH\MS_BTHBRB\a&352eeb07&0&1";
+    private const string CompositeRadio     = @"USB\VID_13D3&PID_3602&MI_00\9&2434504c&0&0000";
+
+    // Ids de hardware de esa colección tal como los da Windows; no trae ids compatibles.
+    private static readonly string[] DualSenseHardwareIds =
+    [
+        @"HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6",
+        @"HID\{00001124-0000-1000-8000-00805f9b34fb}_LOCALMFG&0046",
+        @"HID\VID_054C&UP:0001_U:0005",
+        "HID_DEVICE_SYSTEM_GAME",
+        "HID_DEVICE_UP:0001_U:0005",
+        "HID_DEVICE",
+    ];
+
+    [Fact]
+    public void DualSenseOverBluetoothIsItsOwnPort()
+    {
+        var parents = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [DualSensePad]      = DualSenseService,
+            [DualSenseService]  = ClassicEnumerator,
+            [ClassicEnumerator] = CompositeRadio,
+        };
+        var device = Assert.IsType<DeviceTopology.BluetoothDevice>(
+            DeviceTopology.FindBluetoothDevice(DualSensePad, id => parents.TryGetValue(id, out var p) ? p : null));
+        Assert.Equal(DualSenseService, device.Root);
+        Assert.Equal("AC361B0E0201", device.Address);
+        Assert.Equal("BLUETOOTH(AC:36:1B:0E:02:01)", device.Port);
+    }
+
+    [Fact]
+    public void DualSenseCollectionIsAGameController() =>
+        // HID_DEVICE_SYSTEM_GAME va entre los ids de hardware: mirando solo los compatibles
+        // (vacíos) el mando no salía en "Hardware no asignado".
+        Assert.True(GamepadSessionIsolation.Cm.IsGameCollection(DualSenseHardwareIds));
+
+    [Theory]
+    [InlineData(@"HID\VID_046D&PID_C547&MI_00", "HID_DEVICE_SYSTEM_MOUSE", "HID_DEVICE_UP:0001_U:0002", "HID_DEVICE")]
+    [InlineData(@"HID\VID_046D&PID_C547&MI_01&Col01", "HID_DEVICE_SYSTEM_KEYBOARD", "HID_DEVICE_UP:0001_U:0006", "HID_DEVICE")]
+    [InlineData(@"HID\VID_054C&PID_0CE6&MI_03", "HID_DEVICE_UP:000C_U:0001", "HID_DEVICE")]
+    public void OtherCollectionsAreNotGameControllers(params string[] ids) =>
+        Assert.False(GamepadSessionIsolation.Cm.IsGameCollection(ids));
 
     [Theory]
     [InlineData("E417D89795FA", "E4:17:D8:97:95:FA")]
