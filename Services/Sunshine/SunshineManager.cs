@@ -14,20 +14,31 @@ namespace OpenStreamMS.Services.Sunshine
         Running,
         Started,
         UnexpectedExit,
+        /// <summary>El usuario lo cerró desde el panel de Sunshine: no hay que relanzarlo.</summary>
+        StoppedByUser,
+        /// <summary>Reinicio pedido desde el panel: Sunshine espera que su supervisor lo relance.</summary>
+        RestartRequested,
         LaunchFailed
     }
 
     public sealed record SunshineRunResult(
         SunshineRunStatus Status,
         int Pid = 0,
-        string? Message = null);
+        string? Message = null,
+        int? ExitCode = null);
 
     public class SunshineManager
     {
         private readonly string _sunshineExe;
         private readonly bool   _vddEnabled;
         private readonly SunshineConfigurator.SunshineConfig _cfg;
-        private readonly SunshineConfigurator.SunshineCredentials? _creds;
+        private SunshineConfigurator.SunshineCredentials? _creds;
+        /// <summary>
+        /// Credenciales con las que corre el proceso VIVO. Tras rotarlas, el panel sigue aceptando
+        /// las anteriores hasta el proximo arranque, y el cierre limpio tiene que autenticarse con
+        /// las que el proceso conoce (si no, /api/restart da 401 y se pierde el flush).
+        /// </summary>
+        private SunshineConfigurator.SunshineCredentials? _liveCreds;
         private readonly Dictionary<string, string>? _envOverrides;
         /// <summary>
         /// Sunshine como SYSTEM dentro de la sesión del puesto (como hace sunshinesvc en la
@@ -43,6 +54,13 @@ namespace OpenStreamMS.Services.Sunshine
         private DateTime _lastMirrorUtc = DateTime.MinValue;
         private readonly object _mirrorLock = new();
         private int  _sunshinePid = 0;
+        /// <summary>
+        /// Handle del proceso lanzado. Sin él no se puede leer el código de salida después de que
+        /// muera, y con él se distingue un cierre pedido desde el panel de Sunshine de una caída.
+        /// </summary>
+        private Process? _trackedProcess;
+        /// <summary>Último código de salida conocido del host (null si no se pudo leer).</summary>
+        public int? LastExitCode { get; private set; }
         private bool _configured  = false;
         private DateTime _lastStartLocal = DateTime.MinValue;
 
@@ -62,6 +80,7 @@ namespace OpenStreamMS.Services.Sunshine
             _vddEnabled            = vddEnabled;
             _cfg                   = cfg;
             _creds                 = credentials;
+            _liveCreds             = credentials;
             _envOverrides          = envOverrides;
             _statePersistPath      = statePersistPath;
             _stateAliasPath        = stateAliasPath;
@@ -98,12 +117,35 @@ namespace OpenStreamMS.Services.Sunshine
                 var deadPid = _sunshinePid;
                 _sunshinePid = 0;
 
+                var exitCode = ReadExitCodeAndDetach();
+                LastExitCode = exitCode;
+                var uptime = _lastStartLocal == DateTime.MinValue ? TimeSpan.Zero : DateTime.Now - _lastStartLocal;
+
+                // El panel de Sunshine cierra con ERROR_SHUTDOWN_IN_PROGRESS (1115) y reinicia con
+                // salida 0. Sin esto, cualquier salida se trataba como caída y el monitor relanzaba
+                // Sunshine que el usuario acababa de cerrar.
+                switch (ClassifyExit(exitCode, uptime))
+                {
+                    case SunshineRunStatus.StoppedByUser:
+                    {
+                        const string quit = "Sunshine se cerró desde su panel (exit 1115); no se relanza.";
+                        Logger.Log($"[Sunshine] {quit} PID={deadPid}.");
+                        return new SunshineRunResult(SunshineRunStatus.StoppedByUser, 0, quit, exitCode);
+                    }
+                    case SunshineRunStatus.RestartRequested:
+                    {
+                        const string restart = "Sunshine pidió reiniciarse desde su panel (exit 0).";
+                        Logger.Log($"[Sunshine] {restart} PID={deadPid}.");
+                        return new SunshineRunResult(SunshineRunStatus.RestartRequested, 0, restart, exitCode);
+                    }
+                }
+
                 var crash = SunshineCrashDetector.TryFindRecentFault(_sunshineExe, deadPid, _lastStartLocal);
                 var message = crash ??
-                    $"Sunshine exited unexpectedly (PID={deadPid}); no recent Application Error event found.";
+                    $"Sunshine exited unexpectedly (PID={deadPid}, exit={exitCode?.ToString() ?? "?"}); no recent Application Error event found.";
 
                 Logger.Log($"[Sunshine] {message}");
-                return new SunshineRunResult(SunshineRunStatus.UnexpectedExit, 0, message);
+                return new SunshineRunResult(SunshineRunStatus.UnexpectedExit, 0, message, exitCode);
             }
 
             if (!File.Exists(_sunshineExe))
@@ -271,6 +313,9 @@ namespace OpenStreamMS.Services.Sunshine
             try
             {
                 _lastStartLocal = DateTime.Now;
+                // El código de la ejecución anterior no dice nada del proceso que estamos lanzando:
+                // si éste muere, leerlo aquí evitaría atribuirle una salida ajena (p.ej. 1115).
+                LastExitCode = null;
 
                 if (WindowsIdentity.GetCurrent().IsSystem)
                 {
@@ -299,10 +344,16 @@ namespace OpenStreamMS.Services.Sunshine
                     _sunshinePid = p?.Id ?? 0;
                 }
 
+                // Se abre el handle ahora: después de morir ya no se podría leer su código de salida.
+                TrackProcess(_sunshinePid);
+
                 if (_sunshinePid > 0)
                     Logger.Info($"[Sunshine] Started with PID {_sunshinePid}");
                 else
                     Logger.Error("[Sunshine] Could not launch");
+
+                if (_sunshinePid > 0)
+                    _liveCreds = _creds;   // el proceso arrancado ya lleva las credenciales provisionadas
 
                 return _sunshinePid > 0
                     ? new SunshineRunResult(SunshineRunStatus.Started, _sunshinePid)
@@ -343,6 +394,7 @@ namespace OpenStreamMS.Services.Sunshine
             Logger.Warning("[Sunshine] El sondeo cayó a encode SOFTWARE (libx264 → 4K diente de sierra). " +
                            "Relanzando una vez con la sesión ya desbloqueada para forzar GPU...");
             try { if (_sunshinePid > 0) KillProcessTree(_sunshinePid); } catch { }
+            DetachTrackedProcess();
             _sunshinePid = 0;
 
             var retryMark = CaptureLogMark();
@@ -413,10 +465,24 @@ namespace OpenStreamMS.Services.Sunshine
             catch { /* ya muerto o sin acceso */ }
         }
 
-        public void Stop()
+        /// <summary>
+        /// Para el host conservando el comportamiento de siempre: flush limpio con un presupuesto
+        /// total de hasta 6 s (petición HTTP acotada a 3 s y el resto para que el proceso salga) y
+        /// kill como respaldo. Lo usan el Core y el apagado del servicio.
+        /// </summary>
+        public void Stop() => Stop(graceful: true, timeout: TimeSpan.FromSeconds(6));
+
+        /// <summary>
+        /// Para el host. Con <paramref name="graceful"/> le pide que vuelque el estado antes de
+        /// matarlo; <paramref name="timeout"/> es el presupuesto TOTAL de esa espera (petición y
+        /// salida del proceso); luego el kill es inmediato. Un timeout &lt;= 0 no espera nada.
+        /// </summary>
+        public void Stop(bool graceful, TimeSpan timeout)
         {
-            if (_sunshinePid > 0 && IsProcessAlive(_sunshinePid))
-                RequestGracefulStateFlushAndExit(_sunshinePid);
+            if (timeout < TimeSpan.Zero) timeout = TimeSpan.Zero;
+
+            if (graceful && timeout > TimeSpan.Zero && _sunshinePid > 0 && IsProcessAlive(_sunshinePid))
+                RequestGracefulStateFlushAndExit(_sunshinePid, timeout);
 
             // Volcado final del estado al backup antes de matar el proceso, por si Sunshine
             // tenía cambios sin flushear que el watcher aún no había mirrored.
@@ -435,6 +501,8 @@ namespace OpenStreamMS.Services.Sunshine
                 }
             }
             catch { /* ya terminó */ }
+            DetachTrackedProcess();
+            LastExitCode = null;   // lo paramos nosotros: no es una salida que haya que clasificar
             _sunshinePid = 0;
             _lastStartLocal = DateTime.MinValue;
         }
@@ -448,10 +516,55 @@ namespace OpenStreamMS.Services.Sunshine
             MirrorStateToBackup(force: true);
         }
 
-        private void RequestGracefulStateFlushAndExit(int pid)
+        /// <summary>
+        /// Sustituye las credenciales del panel con las que se vuelve a provisionar el host.
+        /// Lo usa el proveedor tras rotarlas en <c>sunshine_state.json</c>: si no, el siguiente
+        /// arranque reescribiría el fichero con la contraseña vieja y la rotación se perdería.
+        /// </summary>
+        public void UpdateCredentials(SunshineConfigurator.SunshineCredentials credentials)
         {
-            if (_creds is null || _cfg.StreamPort <= 0)
+            _creds = credentials;
+            // El manager ya provisionó una vez: si no se rearma, el proximo arranque seguiria
+            // usando la pareja del state (posiblemente la vieja) sin volver a aplicar --creds.
+            _configured = false;
+        }
+
+        /// <summary>
+        /// Fuerza el volcado del state activo al backup. Tras rotar credenciales hay que hacerlo:
+        /// el siguiente arranque restaura del backup y, si se quedó atrás, deshace la rotación.
+        /// </summary>
+        internal void SyncStateToBackup() => MirrorStateToBackup(force: true);
+
+        /// <summary>Solo pruebas: simula el código ya leído de un proceso muerto.</summary>
+        internal void SetLastExitCodeForTests(int? exitCode) => LastExitCode = exitCode;
+
+        /// <summary>
+        /// Código de salida del host si ya murió y se pudo leer, sin relanzarlo ni soltar el handle
+        /// (el siguiente <see cref="EnsureRunning"/> lo vuelve a leer igual). Null si el proceso vive,
+        /// si no hay handle propio (proceso adoptado tras reiniciar el servicio) o si el sistema no lo da.
+        /// </summary>
+        internal int? TryReadExitCode()
+        {
+            try
+            {
+                if (_trackedProcess is null || !_trackedProcess.HasExited) return null;
+                return _trackedProcess.ExitCode;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void RequestGracefulStateFlushAndExit(int pid, TimeSpan timeout)
+        {
+            if (_liveCreds is null || _cfg.StreamPort <= 0)
                 return;
+
+            // El sondeo HTTP nunca debe comerse mas tiempo que la espera total pactada, y lo que
+            // tarde se descuenta de la espera de la salida: el presupuesto es el total.
+            var httpTimeout = timeout < TimeSpan.FromSeconds(3) ? timeout : TimeSpan.FromSeconds(3);
+            var elapsed = Stopwatch.StartNew();
 
             try
             {
@@ -460,20 +573,21 @@ namespace OpenStreamMS.Services.Sunshine
                     ServerCertificateCustomValidationCallback = (_, _, _, _) => true,
                     AllowAutoRedirect = false,
                 };
-                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
+                using var http = new HttpClient(handler) { Timeout = httpTimeout };
                 using var req = new HttpRequestMessage(
                     HttpMethod.Post,
                     $"https://127.0.0.1:{_cfg.StreamPort + 1}/api/restart");
 
                 var basic = Convert.ToBase64String(
-                    Encoding.UTF8.GetBytes($"{_creds.Username}:{_creds.PlainPassword}"));
+                    Encoding.UTF8.GetBytes($"{_liveCreds.Username}:{_liveCreds.PlainPassword}"));
                 req.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
 
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                using var cts = new CancellationTokenSource(httpTimeout);
                 using var resp = http.Send(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
                 Logger.Log($"[Sunshine] /api/restart solicitado antes de parar (HTTP {(int)resp.StatusCode}) para flushear state.");
 
-                if (WaitForProcessExit(pid, TimeSpan.FromSeconds(3)))
+                var remaining = timeout - elapsed.Elapsed;
+                if (remaining > TimeSpan.Zero && WaitForProcessExit(pid, remaining))
                     Logger.Log($"[Sunshine] Proceso {pid} salió limpiamente tras flush de state.");
                 else
                     Logger.Warning($"[Sunshine] El proceso {pid} no salió tras /api/restart; se usará kill como fallback.");
@@ -493,8 +607,62 @@ namespace OpenStreamMS.Services.Sunshine
             }
             catch
             {
-                return true;
+                // Sin poder abrir el proceso no hay prueba de que haya volcado el estado: se
+                // informa que no salió limpio y el llamante mata igualmente.
+                return false;
             }
+        }
+
+        /// <summary>Código de salida de <c>sunshine.exe</c> cuando el cierre lo pidió el usuario.</summary>
+        private const int QuitExitCode = 1115;   // ERROR_SHUTDOWN_IN_PROGRESS
+        private const int CleanExitCode = 0;
+
+        /// <summary>
+        /// Un reinicio pedido dentro de los primeros segundos es un bucle de fallo, no una orden:
+        /// se clasifica como caída para que el límite de reintentos lo pare.
+        /// </summary>
+        private static readonly TimeSpan StartupWindow = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// Interpreta el código de salida del host. Salida 0 solo cuenta como reinicio si el
+        /// proceso llegó a arrancar del todo: uno que sale con 0 al segundo es un bucle de fallo,
+        /// no una orden del usuario.
+        /// </summary>
+        internal static SunshineRunStatus ClassifyExit(int? exitCode, TimeSpan uptime) => exitCode switch
+        {
+            QuitExitCode  => SunshineRunStatus.StoppedByUser,
+            CleanExitCode when uptime > StartupWindow => SunshineRunStatus.RestartRequested,
+            _ => SunshineRunStatus.UnexpectedExit,
+        };
+
+        private void TrackProcess(int pid)
+        {
+            DetachTrackedProcess();
+            if (pid <= 0) return;
+            try { _trackedProcess = Process.GetProcessById(pid); } catch { _trackedProcess = null; }
+        }
+
+        private void DetachTrackedProcess()
+        {
+            try { _trackedProcess?.Dispose(); } catch { }
+            _trackedProcess = null;
+        }
+
+        /// <summary>
+        /// Lee el código de salida del proceso seguido y suelta el handle. Null cuando no hay
+        /// handle (proceso adoptado tras un reinicio del servicio) o el sistema no lo da.
+        /// </summary>
+        private int? ReadExitCodeAndDetach()
+        {
+            int? code = null;
+            try
+            {
+                if (_trackedProcess is not null && _trackedProcess.HasExited)
+                    code = _trackedProcess.ExitCode;
+            }
+            catch { }
+            finally { DetachTrackedProcess(); }
+            return code;
         }
 
         static bool IsProcessAlive(int pid)
@@ -688,30 +856,92 @@ namespace OpenStreamMS.Services.Sunshine
         /// Sunshine y lo copia a los backups. Los pareos se conservan, pero Moonlight verá un
         /// equipo nuevo para esta sesión.
         /// </summary>
-        private void EnsureOwnUniqueId()
+        internal void EnsureOwnUniqueId()
         {
-            if (_uniqueIdTaken is null) return;
             try
             {
                 var path = ActiveStatePath;
-                if (!File.Exists(path)) return;
-                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject state ||
-                    state["root"] is not JsonObject root ||
-                    root["uniqueid"]?.GetValue<string>() is not { Length: > 0 } current ||
-                    !_uniqueIdTaken(current))
+                var state = File.Exists(path)
+                    ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new JsonObject()
+                    : new JsonObject();
+
+                if (state["root"] is not JsonObject root)
+                {
+                    root = new JsonObject();
+                    state["root"] = root;
+                }
+
+                var current = root["uniqueid"]?.GetValue<string>();
+                if (string.IsNullOrEmpty(current))
+                {
+                    // Un state recien provisionado (--creds borra root) o nunca guardado no tiene
+                    // uniqueid. Sin id propio el sondeo no puede verificar la instancia, asi que se
+                    // fija ANTES del lanzamiento; Sunshine lo conserva y el backup lo replica.
+                    var generated = Guid.NewGuid().ToString().ToUpperInvariant();
+                    root["uniqueid"] = generated;
+                    WriteStateFile(path, state);
+                    Logger.Log("[Sunshine] sunshine_state.json sin uniqueid: se genera uno propio antes de arrancar.");
+                    MirrorStateToBackup(force: true);
+                    EnsureUniqueIdInBackups(path, generated);
+                    return;
+                }
+
+                if (_uniqueIdTaken is null || !_uniqueIdTaken(current))
                     return;
 
                 var fresh = Guid.NewGuid().ToString().ToUpperInvariant();
                 root["uniqueid"] = fresh;
-                File.WriteAllText(path, state.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                WriteStateFile(path, state);
                 Logger.Warning($"[Sunshine] Another session was using the same uniqueid ({current}); this one changes to {fresh}. " +
                                "In Moonlight it will appear as a new host.");
                 MirrorStateToBackup(force: true);
+                EnsureUniqueIdInBackups(path, fresh);
             }
             catch (Exception ex)
             {
                 Logger.Warning($"[Sunshine] No se pudo comprobar el uniqueid: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Copia el <c>uniqueid</c> a los backups existentes. El mirror normal puede negarse a
+        /// copiar el state (preserva un backup con named_devices) y entonces el siguiente arranque
+        /// restauraria otro id: Moonlight volveria a ver un host distinto.
+        /// </summary>
+        private void EnsureUniqueIdInBackups(string activePath, string uniqueId)
+        {
+            foreach (var target in GetStatePathCandidates())
+            {
+                if (string.Equals(target, activePath, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    if (!File.Exists(target)) continue;
+                    if (JsonNode.Parse(File.ReadAllText(target)) is not JsonObject state) continue;
+
+                    if (state["root"] is not JsonObject root)
+                    {
+                        root = new JsonObject();
+                        state["root"] = root;
+                    }
+
+                    if (string.Equals(root["uniqueid"]?.GetValue<string>(), uniqueId, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    root["uniqueid"] = uniqueId;
+                    WriteStateFile(target, state);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning($"[Sunshine] No se pudo sincronizar el uniqueid al backup {target}: {ex.Message}");
+                }
+            }
+        }
+
+        private static void WriteStateFile(string path, JsonObject state)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, state.ToJsonString(
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
         }
 
         /// <summary>
