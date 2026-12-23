@@ -97,6 +97,8 @@ internal static class SeatInputRouter
     private static void Run(ManualResetEventSlim ready)
     {
         _threadId = Native.GetCurrentThreadId();
+        // El recorte del cursor (ConsoleShare) viene en píxeles reales, como los del presentador.
+        DpiAwareness.UsePhysicalPixels("SeatInput");
         try
         {
             _hwnd = CreateShieldWindow();

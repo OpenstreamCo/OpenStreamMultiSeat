@@ -153,6 +153,7 @@ internal sealed class ActiveSeatHost
 
     private void RunPresenter()
     {
+        DpiAwareness.UsePhysicalPixels("SeatHost");   // antes de medir el monitor y crear la ventana
         Logger.Log($"[SeatHost] Conectando a la tubería del servicio: {_pipeName}");
         SeatChannel channel;
         try
@@ -639,7 +640,14 @@ internal sealed class ActiveSeatHost
     // Estático: Windows guarda el puntero a este delegado en la clase de ventana, que sigue
     // registrada aunque el puesto se cierre y se reabra. Si el GC lo recogiera, el siguiente
     // DispatchMessage tumbaría el proceso entero (FailFast "callback on a garbage collected delegate").
-    private static readonly Native.WndProc s_wndProc = Native.DefWindowProc;
+    private static readonly Native.WndProc s_wndProc = PresenterWndProc;
+
+    /// <summary>
+    /// Si cambia la escala del monitor, el tamaño lo sigue mandando el bucle (LocateMonitor), no el
+    /// rectángulo que propone Windows.
+    /// </summary>
+    private static IntPtr PresenterWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam) =>
+        msg == Native.WM_DPICHANGED ? IntPtr.Zero : Native.DefWindowProc(hwnd, msg, wParam, lParam);
 
     /// <summary>Tiempo que el monitor tiene que estar quieto antes de reajustar: el PIP pasa por varios modos seguidos.</summary>
     private const int MonitorSettleMs = 4_000;
@@ -1299,6 +1307,7 @@ internal static class Native
     [DllImport("gdi32.dll")] public static extern IntPtr GetStockObject(int obj);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     public const uint WM_SETCURSOR = 0x0020;
+    public const uint WM_DPICHANGED = 0x02E0;
 
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int left, top, right, bottom; }

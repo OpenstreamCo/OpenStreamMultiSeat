@@ -101,6 +101,7 @@ public static class ConsoleDisplay
     public static int RunCommand(string[] args)
     {
         if (args.Length < 3) return 2;
+        DpiAwareness.UsePhysicalPixels("Display");   // "primary" mueve ventanas con las medidas de CCD
         string command = args[1], outFile = args[2];
         string? devicePath = args.Length > 3 ? args[3] : null;
         object result = command switch
