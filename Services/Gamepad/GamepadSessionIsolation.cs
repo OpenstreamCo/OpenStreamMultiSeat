@@ -480,6 +480,7 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
 
         if (ViGEmPadOf(instanceId) is { } padId)
         {
+            SyncSteamXboxFilter();
             var running = _sessions.GetRunningSunshineSessions();
             var pad = Track(padId, running);
             if (pad.Session is not null) Hide(pad);
@@ -509,6 +510,8 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
     private void ScanCore()
     {
         if (!EnsureHidHide()) return;
+        // Antes que los mandos: los que se reinicien abajo tienen que volver sin el filtro.
+        SyncSteamXboxFilter();
         ScanPhysical();
 
         var running = _sessions.GetRunningSunshineSessions();
@@ -832,7 +835,13 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
                       .Where(n => Cm.IsHidHideClass(n) && !pad.Hidden.Contains(n))
                       .ToList();
         if (nodes.Count == 0) return;
+        SteamXboxFilter.EnsureRemoved();   // antes de los reinicios de abajo: el mando vuelve sin él
+        HideNodes(pad, nodes);
+        DropSteamXboxFilter(pad, nodes);
+    }
 
+    private void HideNodes(Pad pad, List<string> nodes)
+    {
         var started = nodes.Where(Cm.IsOpenableAndStarted).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!UpdateJails(add: nodes.Select(n => HidHide.JailEntry(n, pad.WindowsSession)), remove: nodes)) return;
 
@@ -916,21 +925,69 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
         if (assignmentsChanged) WarnObsoleteAssignments();
         SyncSideInputs();
         SyncGuideButton();
-        SyncSteamXboxFilter();
     }
 
     private bool _steamXboxEngaged;
+    private DateTime _lastSteamXboxSync = DateTime.MinValue;
+    /// <summary>Mandos reiniciados por llevar el filtro de Steam → cuándo (para no entrar en bucle si vuelve).</summary>
+    private readonly Dictionary<string, DateTime> _steamXboxRestarts = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Mientras haya otras sesiones con mandos (puestos o streams), los mandos virtuales que se
     /// enchufen tienen que nacer sin el filtro de Steam, que los publica a todas las sesiones.
+    /// Se quita en cuanto arranca la primera (no con la revisión de mandos físicos, que puede
+    /// tardar <see cref="PhysicalRescan"/>: un mando conectado antes nacía con él, issue #162).
     /// </summary>
     private void SyncSteamXboxFilter()
     {
         bool want = _sessions.GetRunningSunshineSessions().Count > 0 || _seats.AnyRunning;
-        if (want) SteamXboxFilter.Engage(nameof(GamepadSessionIsolation));   // también lo vuelve a quitar si Steam lo repuso
-        else if (_steamXboxEngaged) SteamXboxFilter.Release(nameof(GamepadSessionIsolation));
+        if (want && (!_steamXboxEngaged || DateTime.UtcNow - _lastSteamXboxSync >= PhysicalRescan))
+        {
+            SteamXboxFilter.Engage(nameof(GamepadSessionIsolation));   // también lo vuelve a quitar si Steam lo repuso
+            _lastSteamXboxSync = DateTime.UtcNow;
+        }
+        else if (!want && _steamXboxEngaged) SteamXboxFilter.Release(nameof(GamepadSessionIsolation));
         _steamXboxEngaged = want;
+    }
+
+    /// <summary>
+    /// Toca reiniciar ese mando para que vuelva sin el filtro de Steam: false si ya se intentó hace
+    /// poco (el filtro sigue ahí y otro reinicio no lo arregla). Deja el filtro fuera del registro.
+    /// </summary>
+    private bool TakeSteamXboxRestart(string node)
+    {
+        if (_steamXboxRestarts.TryGetValue(node, out var last) && DateTime.UtcNow - last < PhysicalRescan) return false;
+        _steamXboxRestarts[node] = DateTime.UtcNow;
+        SteamXboxFilter.EnsureRemoved();
+        return true;
+    }
+
+    /// <summary>
+    /// Un mando virtual que ya tenía el filtro de Steam en su pila (creado antes de quitarlo, o
+    /// Steam lo repuso) se publica a todas las sesiones aunque HidHide lo oculte. Windows monta la
+    /// pila al arrancar el nodo: se reinicia el mando entero para que vuelva sin él.
+    /// </summary>
+    private void DropSteamXboxFilter(Pad pad, IReadOnlyList<string> nodes)
+    {
+        if (!nodes.Any(SteamXboxFilter.InStack)) return;
+        string reason = "ya se había reiniciado hace poco";
+        if (TakeSteamXboxRestart(pad.InstanceId))
+        {
+            try
+            {
+                if (!DevSetup.Restart(pad.InstanceId)) reason = "Windows aplazó su reinicio (otro proceso lo tiene abierto)";
+                else if (nodes.Any(SteamXboxFilter.InStack)) reason = "el filtro sigue ahí tras reiniciarlo";
+                else
+                {
+                    Logger.Log($"[Gamepad] {pad.InstanceId} llevaba el filtro {SteamXboxFilter.FilterName} de Steam en su pila: " +
+                               "reiniciado sin él para que el Steam de otras sesiones deje de leerlo.", pad.Session);
+                    return;
+                }
+            }
+            catch (Win32Exception ex) { reason = $"no se pudo reiniciar: {ex.Message}"; }
+        }
+        Logger.Warning($"[Gamepad] {pad.InstanceId} lleva el filtro {SteamXboxFilter.FilterName} de Steam en su pila ({reason}): el Steam " +
+                       "de las demás sesiones (la consola incluida) lo sigue leyendo. Desconecta y vuelve a conectar el cliente.", pad.Session);
     }
 
     /// <summary>
@@ -1109,12 +1166,6 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
                      : target == NoSession ? $"[Gamepad] Mando físico {node} (Xbox por Bluetooth) oculto a todas las sesiones: " +
                                              "este servicio lo lee y lo entrega como mando Xbox 360 virtual."
                      : $"[Gamepad] Mando físico {node} asignado a un puesto o sesión de stream: visible solo en la sesión {target}.");
-            if (target != _console && SteamXboxFilter.InStack(node))
-                Logger.Warning($"[Gamepad] {node} lleva el filtro {SteamXboxFilter.FilterName} de Steam en su pila: el Steam de las demás " +
-                               "sesiones (la consola incluida) lo sigue leyendo. " +
-                               (DeviceTopology.IsBluetooth(node)
-                                   ? "Apágalo y vuelve a encenderlo con el puesto o stream ya encendido."
-                                   : "Desconéctalo y vuelve a conectarlo con el puesto o stream ya encendido."));
             if (!started.Contains(node) || !(moved || otherSessions)) continue;
             if (DeviceTopology.UsbPortOf(node) is { } port && _xboxBluetooth.ContainsKey(port))
             {
@@ -1128,7 +1179,9 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
                                "hasta que el mando se apague o se reconecte.");
                 continue;
             }
-            if (!moved && alreadyJailed.Contains(node))
+            // Con el filtro de Steam en su pila el jail no basta: hay que reiniciarlo para que vuelva sin él.
+            bool dropFilter = target != _console && SteamXboxFilter.InStack(node) && TakeSteamXboxRestart(node);
+            if (!moved && !dropFilter && alreadyJailed.Contains(node))
             {
                 // Reenchufado, despierto o re-enumerado con el jail ya puesto para su sesión: las
                 // demás no pudieron abrirlo. Reiniciarlo sobraba y podía tirar mandos que tardan en
@@ -1154,6 +1207,14 @@ public sealed partial class GamepadSessionIsolation : BackgroundService
                                "La sesión que ya lo tuviera abierto lo sigue viendo hasta que lo cierre.");
             }
         }
+        // Después de los reinicios: solo los que siguen con el filtro.
+        foreach (var (node, target) in nodes)
+            if (target != _console && SteamXboxFilter.InStack(node))
+                Logger.Warning($"[Gamepad] {node} lleva el filtro {SteamXboxFilter.FilterName} de Steam en su pila: el Steam de las demás " +
+                               "sesiones (la consola incluida) lo sigue leyendo. " +
+                               (DeviceTopology.IsBluetooth(node)
+                                   ? "Apágalo y vuelve a encenderlo con el puesto o stream ya encendido."
+                                   : "Desconéctalo y vuelve a conectarlo con el puesto o stream ya encendido."));
         // Tras el reinicio: el puente abre el mando cuando las demás sesiones ya lo han soltado.
         SyncBridges();
     }

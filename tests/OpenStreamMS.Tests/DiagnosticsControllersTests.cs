@@ -13,7 +13,7 @@ public class DiagnosticsControllersTests
 
         var text = (string)method.Invoke(null, null)!;
 
-        Assert.Contains("== Filtro de HidHide por clase (UpperFilters) ==", text);
+        Assert.Contains("== Filtros por clase (superiores: HidHide; inferiores: steamxbox de Steam) ==", text);
         Assert.Contains("XboxComposite (Xbox One/GIP)", text);
         Assert.Contains("== Configuración de HidHide (registro) ==", text);
         Assert.Contains("== Mandos conectados (árbol completo de cada uno) ==", text);
