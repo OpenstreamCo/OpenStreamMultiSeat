@@ -199,7 +199,7 @@ internal static partial class DiagnosticsBundle
     private static string Controllers()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("== Filtro de HidHide por clase (UpperFilters) ==");
+        sb.AppendLine("== Filtros por clase (superiores: HidHide; inferiores: steamxbox de Steam) ==");
         foreach (var (name, guid) in new[]
                  {
                      ("HID", "{745a17a0-74d3-11d0-b6fe-00a0c90f57da}"),
@@ -208,8 +208,8 @@ internal static partial class DiagnosticsBundle
                  })
         {
             using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Class\{guid}");
-            var filters = key?.GetValue("UpperFilters") is string[] f ? string.Join(",", f) : "-";
-            sb.AppendLine($"{name,-30} {filters}");
+            string Filters(string value) => key?.GetValue(value) is string[] { Length: > 0 } f ? string.Join(",", f) : "-";
+            sb.AppendLine($"{name,-30} sup. {Filters("UpperFilters")} | inf. {Filters("LowerFilters")}");
         }
 
         sb.AppendLine().AppendLine("== Configuración de HidHide (registro) ==");
@@ -247,6 +247,8 @@ internal static partial class DiagnosticsBundle
             {
                 listed.Add(id);
                 sb.Append(' ', depth * 2).Append(jailed.Contains(id) ? "[oculto] " : "").AppendLine(GamepadSessionIsolation.Cm.Describe(id));
+                if (SteamXboxFilter.Stack(id) is { Length: > 0 } stack)
+                    sb.Append(' ', depth * 2 + 2).AppendLine($"pila: {string.Join(" > ", stack.Select(d => d[(d.LastIndexOf('\\') + 1)..]))}");
                 foreach (var child in GamepadSessionIsolation.Cm.Children(id)) Node(child, depth + 1);
             }
             Node(root, 0);
@@ -269,8 +271,43 @@ internal static partial class DiagnosticsBundle
         if (others.Count == 0) sb.AppendLine("(ninguno)");
         foreach (var id in others)
             sb.Append(jailed.Contains(id) ? "[oculto] " : "").AppendLine(GamepadSessionIsolation.Cm.Describe(id));
+
+        sb.AppendLine().AppendLine("== Mandos que ha abierto Steam (console_log.txt, los últimos) ==");
+        try
+        {
+            using var steam = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Valve\Steam");
+            var log = steam?.GetValue("InstallPath") is string dir ? Path.Combine(dir, "logs", "console_log.txt") : null;
+            if (log is null || !File.Exists(log)) sb.AppendLine("(sin log de Steam)");
+            else
+            {
+                using var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (fs.Length > MaxFileBytes) fs.Seek(-MaxFileBytes, SeekOrigin.End);
+                using var reader = new StreamReader(fs, Encoding.UTF8);
+                var opened = SteamControllers(reader.ReadToEnd().Split('\n')).TakeLast(40).ToList();
+                if (opened.Count == 0) sb.AppendLine("(ninguno)");
+                foreach (var line in opened) sb.AppendLine(line);
+            }
+        }
+        catch (Exception ex) { sb.AppendLine($"(no se pudo leer: {ex.Message})"); }
         return sb.ToString();
     }
+
+    /// <summary>
+    /// De cada mando que Steam añade o quita: fecha, nombre y por dónde lo abre (<c>nvagipman</c> =
+    /// el filtro steamxbox, que no respeta el aislamiento). Sin el número de serie ni el resto de la
+    /// ruta, que llevan la dirección Bluetooth del mando.
+    /// </summary>
+    internal static IEnumerable<string> SteamControllers(IEnumerable<string> log)
+    {
+        foreach (var line in log)
+            if (SteamControllerRegex().Match(line) is { Success: true } m)
+                yield return $"{m.Groups["at"].Value} {m.Groups["what"].Value} '{m.Groups["name"].Value}' " +
+                             $"VID {m.Groups["vid"].Value} PID {m.Groups["pid"].Value} por " +
+                             (m.Groups["path"].Value.StartsWith("nvagipman", StringComparison.OrdinalIgnoreCase) ? "nvagipman" : "HID u otra vía");
+    }
+
+    [GeneratedRegex(@"^\[(?<at>[^\]]+)\] (?<what>Added|Removing) HIDAPI device '(?<name>[^']*)' VID 0x(?<vid>\w+), PID 0x(?<pid>\w+),.*? path = (?<path>[^,]*)")]
+    private static partial Regex SteamControllerRegex();
 
     private static string ServicesInfo()
     {
@@ -504,7 +541,8 @@ internal static partial class DiagnosticsBundle
           - system.txt, services.txt, rdp-registry.txt, windows-sessions.txt, processes.txt,
             listening-ports.txt, pnputil-*.txt: PC hardware, Windows and driver information.
           - controllers.txt: connected controllers with their full device tree (driver, filters,
-            state) and the HidHide filter and settings, to see how a controller reaches a session.
+            state), the HidHide filter and settings, and which controllers Steam opened and how
+            (from Steam's console log), to see how a controller reaches a session.
           - openstreamms.json: state of OpenStreamMS (multi-RDP, RemoteIdd, drivers, sessions, seats).
           - logs/, sunshine/, programdata/: OpenStreamMS logs and each Sunshine log, including
             the previous run (sunshine.log.1).

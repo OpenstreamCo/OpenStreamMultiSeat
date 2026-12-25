@@ -138,17 +138,23 @@ internal static class SteamXboxFilter
     }
 
     /// <summary>La pila del nodo lleva el filtro (DEVPKEY_Device_Stack contiene <c>\Driver\steamxbox</c>).</summary>
-    public static bool InStack(string instanceId)
+    public static bool InStack(string instanceId) => StackHasFilter(Stack(instanceId));
+
+    /// <summary>Alguno de esos drivers (<c>\Driver\nombre</c>) es el filtro de Steam.</summary>
+    internal static bool StackHasFilter(IEnumerable<string> drivers) =>
+        drivers.Any(d => d.EndsWith(@"\" + FilterName, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Drivers de la pila del nodo, de arriba abajo; vacío si no está o no se puede leer.</summary>
+    internal static string[] Stack(string instanceId)
     {
         var key = new DEVPROPKEY { fmtid = new Guid("540b947e-8b40-45bc-a8a2-6a0b894cbda2"), pid = 14 };   // DEVPKEY_Device_Stack
-        if (CM_Locate_DevNodeW(out int inst, instanceId, 0) != 0) return false;
+        if (CM_Locate_DevNodeW(out int inst, instanceId, 0) != 0) return [];
         int size = 0;
         CM_Get_DevNode_PropertyW(inst, ref key, out _, null, ref size, 0);
-        if (size <= 2) return false;
+        if (size <= 2) return [];
         var buf = new byte[size];
-        if (CM_Get_DevNode_PropertyW(inst, ref key, out _, buf, ref size, 0) != 0) return false;
-        return Encoding.Unicode.GetString(buf, 0, size).Split('\0')
-                       .Any(d => d.EndsWith(@"\" + FilterName, StringComparison.OrdinalIgnoreCase));
+        if (CM_Get_DevNode_PropertyW(inst, ref key, out _, buf, ref size, 0) != 0) return [];
+        return Encoding.Unicode.GetString(buf, 0, size).Split('\0', StringSplitOptions.RemoveEmptyEntries);
     }
 
     [StructLayout(LayoutKind.Sequential)]
