@@ -10,6 +10,9 @@ internal sealed class HidReportLayout
 
     public List<Field> Fields { get; } = [];
     public List<ArrayField> Arrays { get; } = [];
+    /// <summary>Indicadores del teclado (página 8) en su informe de salida: usos 1 Num, 2 Mayús, 3 Despl.</summary>
+    public List<Field> Leds { get; } = [];
+    private readonly Dictionary<byte, int> _outputBits = [];
     public bool UsesReportIds { get; private set; }
 
     public static HidReportLayout Empty => new();
@@ -23,7 +26,7 @@ internal sealed class HidReportLayout
     /// <summary>Formato fijo del protocolo boot: 1 = teclado (modificadores, reservado, 6 teclas), 2 = ratón (botones, X, Y).</summary>
     public static HidReportLayout? Boot(byte protocol) => protocol switch
     {
-        1 => Parse(Convert.FromHexString("05010906A101050719E029E715002501750195088102950175088101950675081500256505071900296581" + "00C0")),
+        1 => Parse(Convert.FromHexString("05010906A101050719E029E715002501750195088102950175088101950675081500256505071900296581" + "00050819012905750195059102750395019101C0")),
         2 => Parse(Convert.FromHexString("05010902A1010901A100050919012903150025019503750181029501750581010501093009311581257F7508950281" + "06C0C0")),
         _ => null,
     };
@@ -86,7 +89,22 @@ internal sealed class HidReportLayout
                     offsets[reportId] = off + size * count;
                     goto case 0x00;
                 }
-                case 0x90: case 0xB0:   // Output / Feature: no ocupan el informe de entrada
+                case 0x90:   // Output: informe aparte del de entrada, con su propia cuenta de bits
+                {
+                    int off = l._outputBits.GetValueOrDefault(reportId);
+                    if ((u & 1) == 0 && (u & 2) != 0)
+                        for (int k = 0; k < count; k++)
+                        {
+                            uint us = k < usages.Count ? usages[k]
+                                    : haveRange && usageMin + (uint)(k - usages.Count) <= usageMax ? usageMin + (uint)(k - usages.Count)
+                                    : 0;
+                            if (us >> 16 == 8 && (us & 0xFFFF) is >= 1 and <= 3)
+                                l.Leds.Add(new Field(reportId, off + k * size, size, 8, (ushort)us, logMin, false));
+                        }
+                    l._outputBits[reportId] = off + size * count;
+                    goto case 0x00;
+                }
+                case 0xB0:   // Feature: no ocupa el informe de entrada
                 case 0xA0: case 0xC0:   // Collection / End Collection
                 case 0x00:
                     usages.Clear(); haveRange = false; usageMin = usageMax = 0;
@@ -94,6 +112,24 @@ internal sealed class HidReportLayout
             }
         }
         return l;
+    }
+
+    /// <summary>
+    /// Informe de salida que deja encendidos esos indicadores (bit 0 Num, 1 Mayús, 2 Despl), con su
+    /// identificador delante si el aparato los usa; null si no tiene indicadores.
+    /// </summary>
+    public byte[]? LedReport(int indicators, out byte reportId)
+    {
+        reportId = 0;
+        if (Leds.Count == 0) return null;
+        byte id = reportId = Leds[0].ReportId;
+        int start = UsesReportIds ? 1 : 0;
+        var report = new byte[start + (_outputBits[id] + 7) / 8];
+        if (UsesReportIds) report[0] = id;
+        foreach (var led in Leds)
+            if (led.ReportId == id && (indicators & (1 << (led.Usage - 1))) != 0)
+                report[start + led.BitOffset / 8] |= (byte)(1 << (led.BitOffset % 8));
+        return report;
     }
 
     public static int Read(ReadOnlySpan<byte> data, int bitOffset, int bitSize, bool signed)
@@ -218,8 +254,19 @@ internal sealed class HidTranslator(HidReportLayout layout, Action<SeatInputEven
         ushort sc = page == 7 ? HidKeys.Keyboard(usage) : HidKeys.Consumer(usage);
         if (sc == 0) return;
         ushort flags = (ushort)((up ? 0x01 : 0) | ((sc & 0x100) != 0 ? 0x02 : 0) | ((sc & 0x200) != 0 ? 0x04 : 0));
-        emit(new SeatInputEvent { Kind = SeatInputEvent.Keyboard, Code = (ushort)(sc & 0xFF), Flags = flags });
+        emit(new SeatInputEvent
+        {
+            Kind = SeatInputEvent.Keyboard, Code = (ushort)(sc & 0xFF), Flags = flags,
+            Repeats = (byte)(!up && Repeats(page, usage) ? 1 : 0),
+        });
     }
+
+    /// <summary>
+    /// Teclas que se repiten al mantenerlas: todas menos modificadores, bloqueos y Pausa. De las
+    /// multimedia, solo el volumen (repetir "silenciar" o "reproducir" las iría alternando).
+    /// </summary>
+    private static bool Repeats(ushort page, ushort usage) =>
+        page == 7 ? usage is not (>= 0xE0 and <= 0xE7 or 0x39 or 0x47 or 0x48 or 0x53) : usage is 0xE9 or 0xEA;
 
     /// <summary>Al desconectarse o apagar el puesto: que no quede nada pulsado en la sesión.</summary>
     public void ReleaseAll()

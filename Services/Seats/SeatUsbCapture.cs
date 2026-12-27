@@ -365,6 +365,10 @@ internal sealed unsafe class UsbHidReader : IDisposable
     private SafeFileHandle? _file;
     private IntPtr _winusb;
     private readonly object _handleLock = new();
+    // Indicadores del teclado: los que quiere la sesión y dónde se escriben (con _handleLock).
+    private HidReportLayout? _ledLayout;
+    private byte _iface;
+    private int _leds = -1, _ledsWritten = -1;
 
     public UsbHidReader(string instanceId, Action<SeatInputEvent> emit)
     {
@@ -391,6 +395,8 @@ internal sealed unsafe class UsbHidReader : IDisposable
                     continue;
                 }
                 lastError = null;
+                lock (_handleLock) { _ledLayout = layout.Leds.Count > 0 ? layout : null; _ledsWritten = -1; }
+                WriteLeds();
                 Logger.Log($"[SeatUsb] Leyendo {_instanceId} ({layout.Summary}).");
                 var state = new HidTranslator(layout, _emit);
                 var managed = new byte[packet];
@@ -441,6 +447,7 @@ internal sealed unsafe class UsbHidReader : IDisposable
         byte* ifd = stackalloc byte[9];
         if (!WinUsb_QueryInterfaceSettings(winusb, 0, ifd)) return $"WinUsb_QueryInterfaceSettings {Marshal.GetLastWin32Error()}";
         byte iface = ifd[2], protocol = ifd[7];
+        _iface = iface;
         byte* pi = stackalloc byte[12];
         for (byte e = 0; e < ifd[4]; e++)
         {
@@ -493,10 +500,39 @@ internal sealed unsafe class UsbHidReader : IDisposable
         return 0;
     }
 
+    /// <summary>
+    /// Indicadores que marca la sesión del puesto (bit 0 Num, 1 Mayús, 2 Despl). Sin el driver de
+    /// teclado nadie más se los dice al aparato. No bloquea a quien llama.
+    /// </summary>
+    public void SetLeds(int indicators)
+    {
+        Volatile.Write(ref _leds, indicators);
+        ThreadPool.UnsafeQueueUserWorkItem(_ => { try { WriteLeds(); } catch { /* cerrándose */ } }, null);
+    }
+
+    private void WriteLeds()
+    {
+        lock (_handleLock)
+        {
+            int leds = Volatile.Read(ref _leds);
+            if (_stopping || leds < 0 || leds == _ledsWritten || _winusb == IntPtr.Zero ||
+                _ledLayout?.LedReport(leds, out byte id) is not { } report) return;
+            _ledsWritten = leds;   // también si falla: un teclado que no lo admite no se reintenta
+            uint timeout = 500;    // por defecto son 5 s con el cerrojo tomado
+            WinUsb_SetPipePolicy(_winusb, 0, 3 /*PIPE_TRANSFER_TIMEOUT*/, sizeof(uint), ref timeout);
+            // SET_REPORT (0x09) de clase a la interfaz; wValue = tipo salida (2) e identificador.
+            ulong setup = 0x21UL | (0x09UL << 8) | ((0x0200UL | id) << 16) | ((ulong)_iface << 32) | ((ulong)report.Length << 48);
+            fixed (byte* p = report)
+                if (!WinUsb_ControlTransfer(_winusb, setup, p, report.Length, out _, IntPtr.Zero))
+                    Logger.Warning($"[SeatUsb] {_instanceId}: no admite los indicadores del teclado ({Marshal.GetLastWin32Error()}).");
+        }
+    }
+
     private void Close()
     {
         lock (_handleLock)
         {
+            _ledLayout = null;
             if (_winusb != IntPtr.Zero) { WinUsb_Free(_winusb); _winusb = IntPtr.Zero; }
             _file?.Dispose();
             _file = null;
@@ -524,6 +560,7 @@ internal sealed unsafe class UsbHidReader : IDisposable
     [DllImport("winusb", SetLastError = true)] static extern bool WinUsb_QueryInterfaceSettings(IntPtr w, byte alt, byte* desc);
     [DllImport("winusb", SetLastError = true)] static extern bool WinUsb_QueryPipe(IntPtr w, byte alt, byte idx, byte* info);
     [DllImport("winusb", SetLastError = true)] static extern bool WinUsb_ReadPipe(IntPtr w, byte pipe, byte* buf, int len, out int read, IntPtr ov);
+    [DllImport("winusb", SetLastError = true)] static extern bool WinUsb_SetPipePolicy(IntPtr w, byte pipe, uint policy, uint len, ref uint value);
     [DllImport("winusb", SetLastError = true)] static extern bool WinUsb_AbortPipe(IntPtr w, byte pipe);
     [DllImport("winusb", SetLastError = true)] static extern bool WinUsb_GetDescriptor(IntPtr w, byte type, byte index, ushort lang, byte* buf, int len, out int read);
     [DllImport("winusb", SetLastError = true)] static extern bool WinUsb_ControlTransfer(IntPtr w, ulong setup, byte* buf, int len, out int read, IntPtr ov);

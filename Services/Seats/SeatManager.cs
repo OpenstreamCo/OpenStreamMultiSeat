@@ -678,11 +678,12 @@ public sealed partial class SeatManager(StreamSessionService sessions) : Backgro
             active.Captured.Add(node);
             int sent = 0;
             bool failLogged = false;
-            active.Readers.Add(new UsbHidReader(node, ev =>
+            active.AddReader(new UsbHidReader(node, ev =>
             {
                 try
                 {
                     ev.Qpc = Stopwatch.GetTimestamp();   // el informe acaba de llegar del aparato
+                    active.NoteActivity();
                     active.AgentChannel.Send(SeatMsg.Input, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref ev, 1)));
                     if (++sent is 1 or 100 or 1000)
                         Logger.Log($"[SeatUsb] {sent} evento(s) enviados al agente de '{seat.Name}' (último: tipo={ev.Kind} flags={ev.Flags:X} dx={ev.Dx} dy={ev.Dy}).");
@@ -971,6 +972,13 @@ public sealed partial class SeatManager(StreamSessionService sessions) : Backgro
                 {
                     var msg = channel.Receive();
                     if (msg is null) break;
+                    if (msg.Value.Type == SeatMsg.Json &&
+                        SeatChannel.ParseJson(msg.Value.Data) is var json && json["op"]?.GetValue<string>() == "leds")
+                    {
+                        // Para los teclados, que los tiene el servicio; no para el presentador.
+                        active.SetLeds(json["on"]?.GetValue<int>() ?? 0);
+                        continue;
+                    }
                     active.HostChannel.Send(msg.Value.Type, msg.Value.Data);
                 }
             }
@@ -1073,14 +1081,53 @@ public sealed partial class SeatManager(StreamSessionService sessions) : Backgro
         public int Height { get; init; }
         /// <summary>Nodos USB pasados a WinUSB (hay que devolverlos a su driver al apagar).</summary>
         public List<string> Captured { get; } = [];
-        public List<UsbHidReader> Readers { get; } = [];
+        private readonly List<UsbHidReader> _readers = [];
+        private int? _leds;
+        private long _activityAt;
+
+        public void AddReader(UsbHidReader reader)
+        {
+            lock (_readers)
+            {
+                _readers.Add(reader);
+                if (_leds is { } on) reader.SetLeds(on);
+            }
+        }
+
+        /// <summary>Indicadores de teclado de la sesión, a todos los teclados del puesto.</summary>
+        public void SetLeds(int on)
+        {
+            lock (_readers)
+            {
+                _leds = on;
+                foreach (var r in _readers) r.SetLeds(on);
+            }
+        }
+
+        /// <summary>
+        /// Alguien usa el teclado o el ratón del puesto: se le dice al presentador, como mucho una
+        /// vez por segundo, para que la consola no apague los monitores (<see cref="ConsoleAwake"/>).
+        /// En otro hilo: la entrada no espera por esto.
+        /// </summary>
+        public void NoteActivity()
+        {
+            long now = Environment.TickCount64, last = Interlocked.Read(ref _activityAt);
+            if (now - last < 1000 || Interlocked.CompareExchange(ref _activityAt, now, last) != last) return;
+            ThreadPool.UnsafeQueueUserWorkItem(_ =>
+            {
+                try { HostChannel.SendJson(new JsonObject { ["op"] = "activity" }); }
+                catch { /* el puesto se está cerrando */ }
+            }, null);
+        }
         /// <summary>Mandos del puesto fuera de Windows, entregados a la sesión como mandos OsmsPad.</summary>
         public Gamepad.SeatPadCapture? Pads { get; set; }
 
         public void Dispose()
         {
             // Primero los lectores: sueltan en la sesión lo que hubiera pulsado mientras el canal sigue abierto.
-            foreach (var r in Readers) try { r.Dispose(); } catch { }
+            UsbHidReader[] readers;
+            lock (_readers) readers = [.. _readers];
+            foreach (var r in readers) try { r.Dispose(); } catch { }
             try { Pads?.Dispose(); } catch { }
             try { Cts.Cancel(); } catch { }
             try { AgentChannel.SendJson(new JsonObject { ["op"] = "stop" }); } catch { }

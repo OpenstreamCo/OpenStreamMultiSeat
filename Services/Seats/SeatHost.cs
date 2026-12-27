@@ -333,6 +333,7 @@ internal sealed class ActiveSeatHost
                 var cursorLatency = new SeatLatency("lectura→pantalla");
                 long nextStats = Environment.TickCount64 + 10_000, nextLocate = Environment.TickCount64 + 2_000;
                 long nextRaise = 0, nextSweep = 0;
+                using var zOrder = new ZOrderWatch(_wake);
                 var placed = (monX, monY, monW, monH);
                 long settleAt = 0;          // cuándo reajustar tras el último cambio del monitor; 0 = nada pendiente
                 var askedSize = (width, height);
@@ -359,7 +360,8 @@ internal sealed class ActiveSeatHost
                             askedSize = ReadjustToMonitor(channel, now, askedSize);
                         }
                     }
-                    if (Environment.TickCount64 >= nextRaise)
+                    // En cuanto otra ventana puede haberse puesto encima; el repaso periódico queda de respaldo.
+                    if (Environment.TickCount64 >= nextRaise || zOrder.TakeChange())
                     {
                         nextRaise = Environment.TickCount64 + 250;
                         KeepOnTop();
@@ -470,6 +472,8 @@ internal sealed class ActiveSeatHost
     private readonly AutoResetEvent _wake = new(false);
     private ID3D11Texture2D? _lastFrame;
 
+    private long _soundCheckedAt;
+
     private void ReceiveLoop(SeatChannel channel)
     {
         while (!_stopping)
@@ -521,6 +525,13 @@ internal sealed class ActiveSeatHost
                     break;
 
                 case SeatMsg.Audio:
+                    // Una película o una partida con mando no mueven teclado ni ratón: si suena algo,
+                    // el puesto está en uso. Basta con mirar un bloque por segundo.
+                    if (Environment.TickCount64 - _soundCheckedAt >= 1000)
+                    {
+                        _soundCheckedAt = Environment.TickCount64;
+                        if (data.AsSpan().ContainsAnyExcept((byte)0)) ConsoleAwake.Activity(wake: false);
+                    }
                     if (_audioBuffer is not null && data.Length > 0)
                     {
                         try { _audioBuffer.Add(data); }
@@ -535,6 +546,10 @@ internal sealed class ActiveSeatHost
                         if (json["op"]?.GetValue<string>() == "stop")
                         {
                             _stopping = true;
+                        }
+                        else if (json["op"]?.GetValue<string>() == "activity")
+                        {
+                            ConsoleAwake.Activity(wake: true);
                         }
                         else if (json["op"]?.GetValue<string>() == "audio_format")
                         {
@@ -872,16 +887,82 @@ internal sealed class ActiveSeatHost
     }
 }
 
-/// <summary>Dibuja el cursor de la sesión en el swapchain back buffer con mezcla alfa.</summary>
+/// <summary>
+/// Avisa de que alguna ventana de la consola ha aparecido, tomado el foco o cambiado de orden, y
+/// puede tapar un puesto (el velo de Recortes, por ejemplo, se pone encima de todos los monitores).
+/// Los avisos se atienden en un hilo propio: esperando con MsgWaitForMultipleObjects, como el del
+/// presentador, no siempre despiertan al hilo.
+/// La idea viene de second-seat (https://github.com/cziberpv/second-seat, MIT).
+/// </summary>
+internal sealed class ZOrderWatch : IDisposable
+{
+    private const int MinGapMs = 15;   // hay ráfagas de avisos; con uno por fotograma sobra
+    private const uint WM_QUIT = 0x0012;
+
+    private readonly EventWaitHandle _wake;
+    private readonly Thread _thread;
+    private readonly ManualResetEventSlim _ready = new();
+    private uint _threadId;
+    private volatile bool _changed;
+    private long _takenAt;
+
+    /// <param name="wake">Se activa con cada cambio, para que el presentador no espere a su siguiente vuelta.</param>
+    public ZOrderWatch(EventWaitHandle wake)
+    {
+        _wake = wake;
+        _thread = new Thread(Run) { IsBackground = true, Name = "SeatHost_ZOrder" };
+        _thread.Start();
+        _ready.Wait(2000);
+    }
+
+    private void Run()
+    {
+        _threadId = Native.GetCurrentThreadId();
+        WinEventProc callback = (_, _, _, idObject, _, _, _) =>
+        {
+            if (idObject != 0 /*OBJID_WINDOW*/) return;
+            _changed = true;
+            _wake.Set();
+        };
+        uint[] events = [0x0003 /*EVENT_SYSTEM_FOREGROUND*/, 0x8002 /*EVENT_OBJECT_SHOW*/, 0x8004 /*EVENT_OBJECT_REORDER*/];
+        var hooks = events.Select(e => SetWinEventHook(e, e, IntPtr.Zero, callback, 0, 0, 2 /*WINEVENT_SKIPOWNPROCESS*/)).ToArray();
+        // La cola del hilo tiene que existir antes de que Dispose le mande WM_QUIT.
+        Native.PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+        _ready.Set();
+        while (Native.GetMessage(out var m, IntPtr.Zero, 0, 0) > 0) Native.DispatchMessage(ref m);
+        foreach (var h in hooks) if (h != IntPtr.Zero) UnhookWinEvent(h);
+        GC.KeepAlive(callback);   // Windows guarda el puntero hasta aquí
+    }
+
+    /// <summary>True si ha habido cambios desde la última vez (como mucho uno cada <see cref="MinGapMs"/>).</summary>
+    public bool TakeChange()
+    {
+        if (!_changed || Environment.TickCount64 - _takenAt < MinGapMs) return false;
+        _changed = false;
+        _takenAt = Environment.TickCount64;
+        return true;
+    }
+
+    public void Dispose()
+    {
+        Native.PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        _thread.Join(1000);
+    }
+
+    private delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+    [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
+}
+
+/// <summary>Dibuja el cursor de la sesión en el swapchain back buffer: mezcla alfa y, si la tiene, su parte de inversión.</summary>
 internal sealed class CursorRenderer : IDisposable
 {
     private readonly ID3D11Device _dev;
     private readonly ID3D11DeviceContext _ctx;
     private readonly int _targetWidth, _targetHeight;
 
-    private ID3D11Texture2D? _cursorTex;
-    private ID3D11ShaderResourceView? _cursorSrv;
-    private ID3D11BlendState? _blendState;
+    private ID3D11ShaderResourceView? _cursorSrv, _invertSrv;
+    private ID3D11BlendState? _blendState, _invertState;
     private ID3D11Buffer? _vertexBuffer;
     private ID3D11VertexShader? _vs;
     private ID3D11PixelShader? _ps;
@@ -889,7 +970,7 @@ internal sealed class CursorRenderer : IDisposable
     private ID3D11SamplerState? _sampler;
 
     private int _width, _height, _hotX, _hotY;
-    private byte[]? _bgraPixels;
+    private CursorShape? _shape;
 
     public CursorRenderer(ID3D11Device dev, ID3D11DeviceContext ctx, int targetW, int targetH)
     {
@@ -922,6 +1003,20 @@ internal sealed class CursorRenderer : IDisposable
                 RenderTargetWriteMask = ColorWriteEnable.All
             };
             _blendState = _dev.CreateBlendState(blendDesc);
+
+            // Inversión: c·(1-d) + d·(1-c), que con c negro deja la pantalla y con c blanco la invierte.
+            blendDesc.RenderTarget[0] = new RenderTargetBlendDescription
+            {
+                BlendEnable = true,
+                SourceBlend = Blend.InverseDestinationColor,
+                DestinationBlend = Blend.InverseSourceColor,
+                BlendOperation = BlendOperation.Add,
+                SourceBlendAlpha = Blend.Zero,
+                DestinationBlendAlpha = Blend.One,
+                BlendOperationAlpha = BlendOperation.Add,
+                RenderTargetWriteMask = ColorWriteEnable.All
+            };
+            _invertState = _dev.CreateBlendState(blendDesc);
 
             // Shaders
             const string hlsl = @"
@@ -984,87 +1079,33 @@ float4 ps_main(PS_IN input) : SV_TARGET {
     /// </summary>
     public void UpdateShape(uint type, int w, int h, int pitch, int hotX, int hotY, ReadOnlySpan<byte> shapeBytes)
     {
-        if (w <= 0 || h <= 0) return;
+        // Si no se entiende la forma nueva se deja la anterior: mejor un cursor viejo que ninguno.
+        if (CursorShape.Convert(type, w, h, pitch, shapeBytes) is not { } shape) return;
         lock (_shapeLock)
         {
-            ConvertShape(type, w, h, pitch, hotX, hotY, shapeBytes);
+            _shape = shape;
+            _width = shape.Width;
+            _height = shape.Height;
+            _hotX = hotX;
+            _hotY = hotY;
             _shapeDirty = true;
         }
     }
 
-    private void ConvertShape(uint type, int w, int h, int pitch, int hotX, int hotY, ReadOnlySpan<byte> shapeBytes)
+    private void UploadShape(CursorShape shape)
     {
-        _width = w;
-        _height = (type == 1 /*Monochrome*/) ? h / 2 : h;
-        _hotX = hotX;
-        _hotY = hotY;
-
-        int pixelCount = _width * _height;
-        if (_bgraPixels is null || _bgraPixels.Length < pixelCount * 4)
-            _bgraPixels = new byte[pixelCount * 4];
-
-        if (type == 2 /*Color*/)
-        {
-            int rowBytes = _width * 4;
-            for (int y = 0; y < _height; y++)
-            {
-                var srcRow = shapeBytes.Slice(y * pitch, rowBytes);
-                srcRow.CopyTo(_bgraPixels.AsSpan(y * rowBytes, rowBytes));
-            }
-        }
-        else if (type == 1 /*Monochrome*/)
-        {
-            int andMaskOffset = 0;
-            int xorMaskOffset = _height * pitch;
-
-            for (int y = 0; y < _height; y++)
-            {
-                int rowOffset = y * _width * 4;
-                for (int x = 0; x < _width; x++)
-                {
-                    int byteIdx = (x / 8) + (y * pitch);
-                    int bitIdx = 7 - (x % 8);
-                    bool andBit = (shapeBytes[andMaskOffset + byteIdx] & (1 << bitIdx)) != 0;
-                    bool xorBit = (shapeBytes[xorMaskOffset + byteIdx] & (1 << bitIdx)) != 0;
-
-                    int px = rowOffset + x * 4;
-                    if (!andBit && !xorBit) // Negro
-                    {
-                        _bgraPixels[px + 0] = 0;
-                        _bgraPixels[px + 1] = 0;
-                        _bgraPixels[px + 2] = 0;
-                        _bgraPixels[px + 3] = 255;
-                    }
-                    else if (!andBit && xorBit) // Blanco
-                    {
-                        _bgraPixels[px + 0] = 255;
-                        _bgraPixels[px + 1] = 255;
-                        _bgraPixels[px + 2] = 255;
-                        _bgraPixels[px + 3] = 255;
-                    }
-                    else // Transparente
-                    {
-                        _bgraPixels[px + 0] = 0;
-                        _bgraPixels[px + 1] = 0;
-                        _bgraPixels[px + 2] = 0;
-                        _bgraPixels[px + 3] = 0;
-                    }
-                }
-            }
-        }
-
+        _cursorSrv?.Dispose();
+        _invertSrv?.Dispose();
+        _cursorSrv = Upload(shape, shape.Pixels);
+        _invertSrv = shape.Invert is { } invert ? Upload(shape, invert) : null;
     }
 
-    private void UploadShape()
+    private ID3D11ShaderResourceView Upload(CursorShape shape, byte[] pixels)
     {
-        // Recrear textura de cursor
-        _cursorSrv?.Dispose();
-        _cursorTex?.Dispose();
-
-        _cursorTex = _dev.CreateTexture2D(new Texture2DDescription
+        using var tex = _dev.CreateTexture2D(new Texture2DDescription
         {
-            Width = (uint)_width,
-            Height = (uint)_height,
+            Width = (uint)shape.Width,
+            Height = (uint)shape.Height,
             MipLevels = 1,
             ArraySize = 1,
             Format = Format.B8G8R8A8_UNorm,
@@ -1072,16 +1113,15 @@ float4 ps_main(PS_IN input) : SV_TARGET {
             Usage = ResourceUsage.Default,
             BindFlags = BindFlags.ShaderResource
         });
-
-        _ctx.UpdateSubresource(_bgraPixels.AsSpan(0, _width * _height * 4), _cursorTex, 0, (uint)(_width * 4));
-        _cursorSrv = _dev.CreateShaderResourceView(_cursorTex);
+        _ctx.UpdateSubresource(pixels.AsSpan(), tex, 0, (uint)(shape.Width * 4));
+        return _dev.CreateShaderResourceView(tex);   // la vista mantiene viva la textura
     }
 
     public unsafe void DrawCursor(ID3D11Texture2D backBuffer, int curX, int curY, bool visible)
     {
         lock (_shapeLock)
         {
-            if (_shapeDirty && _bgraPixels is not null && _width > 0 && _height > 0) UploadShape();
+            if (_shapeDirty && _shape is not null) UploadShape(_shape);
             _shapeDirty = false;
         }
         if (!visible || _cursorSrv is null || _vs is null || _ps is null || _width <= 0 || _height <= 0)
@@ -1136,6 +1176,12 @@ float4 ps_main(PS_IN input) : SV_TARGET {
         _ctx.PSSetSampler(0, _sampler);
 
         _ctx.Draw(6, 0);
+        if (_invertSrv is not null)
+        {
+            _ctx.OMSetBlendState(_invertState);
+            _ctx.PSSetShaderResource(0, _invertSrv);
+            _ctx.Draw(6, 0);
+        }
         // Soltar el back buffer como destino: el siguiente fotograma lo sobrescribe con CopyResource.
         _ctx.OMSetRenderTargets((ID3D11RenderTargetView)null!);
     }
@@ -1143,8 +1189,9 @@ float4 ps_main(PS_IN input) : SV_TARGET {
     public void Dispose()
     {
         _cursorSrv?.Dispose();
-        _cursorTex?.Dispose();
+        _invertSrv?.Dispose();
         _blendState?.Dispose();
+        _invertState?.Dispose();
         _vertexBuffer?.Dispose();
         _inputLayout?.Dispose();
         _vs?.Dispose();
