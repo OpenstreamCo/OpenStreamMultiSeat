@@ -26,7 +26,8 @@ internal struct SeatInputEvent
     public const byte Mouse = 1, Keyboard = 2;
 
     public byte   Kind;
-    public byte   Reserved;
+    /// <summary>Teclado: 1 = pulsación que el agente repite mientras dure (aparato en WinUSB, sin el driver que la repite).</summary>
+    public byte   Repeats;
     /// <summary>Ratón: botones RI_MOUSE_*. Teclado: flags RI_KEY_* (BREAK, E0, E1).</summary>
     public ushort Flags;
     /// <summary>Ratón: rueda (ya en unidades WHEEL_DELTA).</summary>

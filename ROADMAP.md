@@ -22,8 +22,6 @@ Grouped by priority, highest first.
 - **Ctrl+Alt+Del on password seats.** If Windows asks for Ctrl+Alt+Del before the password, the seat
   can't get past the lock screen, because that combination can't be injected as keys. The service can
   raise it with `SendSAS`.
-- **Keyboard LEDs on seats.** Caps Lock, Num Lock and Scroll Lock LEDs stay off on keyboards captured
-  with WinUSB. Send the keyboard its LED output report over the same WinUSB connection.
 - **Hot-plug into a running seat.** A keyboard or mouse plugged into one of a running seat's USB
   ports should be captured and routed to the seat automatically, without turning the seat off and on.
   (Other USB devices and gamepads without HidHide's session jail are already reserved on arrival.)

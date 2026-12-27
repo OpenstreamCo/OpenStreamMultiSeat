@@ -230,6 +230,8 @@ public static class SeatAgent
             // 7. Bucle de inyección de entrada (hilo principal)
             var injector = new Injector();
             injector.EnsureInputDesktop();
+            var keyboard = new SeatKeyboard(() => _stopping,
+                on => channel.SendJson(new JsonObject { ["op"] = "leds", ["on"] = on }));
             Thread.CurrentThread.Priority = ThreadPriority.Highest;
             var injectLatency = new SeatLatency("lectura→inyección");
             long nextInjectStats = Environment.TickCount64 + 10_000;
@@ -251,7 +253,8 @@ public static class SeatAgent
                                 Logger.Log(ev.Kind == SeatInputEvent.Keyboard
                                     ? $"[SeatAgent] Entrada recibida: teclado"
                                     : $"[SeatAgent] Entrada recibida: tipo={ev.Kind} flags={ev.Flags:X} dx={ev.Dx} dy={ev.Dy} código={ev.Code:X}");
-                            injector.Inject(ev);
+                            if (ev.Kind == SeatInputEvent.Keyboard) keyboard.Handle(ev, injector);
+                            else injector.Inject(ev);
                             injectLatency.AddSince(ev.Qpc);
                             if (ev.Kind == SeatInputEvent.Mouse && (ev.Dx != 0 || ev.Dy != 0))
                             {
@@ -846,10 +849,12 @@ public static class SeatAgent
                 ["bits"] = isFloat ? f.BitsPerSample : -f.BitsPerSample
             });
 
+            var volume = isFloat ? new SessionVolume(dev, f.Channels) : null;
             cap.DataAvailable += (_, e) =>
             {
                 if (e.BytesRecorded > 0 && !_stopping)
                 {
+                    volume?.Apply(e.Buffer.AsSpan(0, e.BytesRecorded));
                     channel.Send(SeatMsg.Audio, e.Buffer.AsSpan(0, e.BytesRecorded));
                 }
             };

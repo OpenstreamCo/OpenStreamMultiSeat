@@ -294,7 +294,7 @@ gamepads and audio outputs by dragging them onto a seat.
 | | What happens |
 |---|---|
 | **Monitor** | Added to the desktop only while the seat is on (and placed so the console mouse can't wander into it). The session is captured inside its own RDP session and presented full-screen in ~2 ms, uncompressed, up to 125 Hz. The session is reconnected at the seat's resolution and refresh rate (fixed per seat or taken from the monitor) and restored when the seat turns off. If the monitor changes mode or size, the seat is readjusted to it. |
-| **Keyboard & mouse** | Switched to Microsoft's inbox **WinUSB** driver while the seat is on and read directly, so the console never sees them and every mouse moves independently. No third-party drivers. They return to their normal driver when the seat turns off, and on the next service start if it crashed. |
+| **Keyboard & mouse** | Switched to Microsoft's inbox **WinUSB** driver while the seat is on and read directly, so the console never sees them and every mouse moves independently. No third-party drivers. Held keys repeat at the session's own delay and speed, and the keyboard's Caps/Num/Scroll Lock LEDs follow the session. They return to their normal driver when the seat turns off, and on the next service start if it crashed. |
 | **Gamepads** | Assigned by USB port and hidden from every other session with HidHide while the seat is on. Bluetooth gamepads are assigned one by one, by their Bluetooth address: they show up in the list as *name (Bluetooth 95:FA)*, with the end of the address to tell two identical ones apart. Xbox controllers over Bluetooth reach the seat as a virtual Xbox 360 controller (ViGEmBus): Windows only serves their XInput to the console session. |
 | **Audio** | The session's audio plays on the seat's output with ~70 ms of latency and a jitter buffer. |
 | **Microphone** | Optional. The session reconnects with RDP microphone redirection to that device, which shows up inside the session as *Remote Audio*. A microphone belongs to one seat only. The bundled FreeRDP carries a patch so each seat opens its own microphone (`FreeRDP/patches`). |
@@ -316,13 +316,15 @@ is on. A *shared* seat keeps streaming, so the same desktop can be used at the d
   right and the power options; remote sessions and shared seats keep them.
 - While any seat is on, the console **can't be locked** (<kbd>Win</kbd>+<kbd>L</kbd>), because that
   would black out every seat monitor.
+- Using a seat (keyboard, mouse or sound playing) keeps the console from turning the monitors off; a
+  seat nobody uses still follows the power plan.
 - **Disconnect** inside a seat turns the seat off until it is started again from OpenStreamMS, and the
   session goes straight back to Moonlight.
 
 **Requirements and limits.** Each seat monitor must be on the same GPU as the sessions. On Windows
 Pro the monitor is added to and removed from the desktop by OpenStreamMS, so it shows the console's
 desktop when no seat uses it. A seat's keyboard and mouse don't work on the console while the seat is
-on, and keyboard LEDs (Caps Lock…) stay off. Input is injected, so some anti-cheat systems may reject
+on. Input is injected, so some anti-cheat systems may reject
 it. DRM-protected video is black, as in Sunshine. A host-only console (a technical user with
 autologon) is recommended. A Bluetooth gamepad that a program on another session already has open
 when it moves (Steam on the console, typically) keeps being read there until it is turned off and on
@@ -439,6 +441,8 @@ OpenStreamMS.exe  (Windows Service, SYSTEM)
 
 OpenStreamMS is released under the [MIT License](LICENSE).
 The bundled Sunshine (GPL-3.0) and FreeRDP (Apache-2.0) binaries keep their own licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**Thanks** to [second-seat](https://github.com/cziberpv/second-seat) by cziberpv (MIT), whose published findings led to several local seat improvements: key repeat, keyboard LEDs, keeping the monitors awake, session volume, the adaptive audio reserve and raising the seat as soon as another window covers it. The code here is our own implementation.
 
 "MS" stands for *Multi-Seat*. OpenStreamMS is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft Corporation.
 

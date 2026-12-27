@@ -153,7 +153,9 @@ conectarse el dispositivo si entonces estaba desenchufado.
 - **Antitrampas**: la entrada inyectada lleva la marca `INJECTED`; algunos juegos
   con antitrampas pueden rechazarla.
 - **Ratón/teclado del puesto en WinUSB**: mientras el puesto está encendido no
-  funciona en la consola, y los LED del teclado (Bloq Mayús…) no se encienden.
+  funciona en la consola. Sin su driver, la autorrepetición de teclas la pone el agente
+  (`SeatKeyboard`, con el retardo y la velocidad de la sesión) y los LED (Bloq Mayús…) los
+  escribe el servicio en el teclado cuando cambian en la sesión.
   Si quedara así por un fallo: Administrador de dispositivos → "Dispositivo
   WinUsb" → Actualizar controlador → elegir "Dispositivo de entrada USB".
 - **Contenido con DRM**: sale en negro en la captura (igual que en Sunshine).
@@ -167,6 +169,14 @@ conectarse el dispositivo si entonces estaba desenchufado.
   (FreeRDP 3.33.0 + OpenSSL 3.6.5, estático, solo los canales que se usan y con el parche
   del micrófono). Compilar con su `build.cmd` y copiar `wfreerdp.exe` a `FreeRDP/`. No trae
   `/gfx` ni `/rfx`, ni portapapeles ni unidades.
+- **Monitores encendidos**: la consola no ve la entrada de los puestos. El presentador le avisa
+  de que hay actividad (`ConsoleAwake`): teclado o ratón, que además encienden las pantallas si
+  estaban apagadas, y sonido, que solo evita que se apaguen.
+- **Volumen de la sesión**: si «Remote Audio» lo lleva por hardware, el loopback captura antes
+  de aplicarlo y lo aplica el agente (`SessionVolume`). El log del agente dice cuál es el caso.
+- **Reserva de audio**: 12 ms, que crece de 4 en 4 hasta 40 solo si hay cortes (`SeatJitterBuffer`).
+- **Procedencia**: estas mejoras parten de lo publicado por
+  [second-seat](https://github.com/cziberpv/second-seat) (cziberpv, MIT); la implementación es propia.
 - **Audio del cliente RDP en el host**: `wfreerdp` va con `/sound:sys:fake` (descarta el
   audio redirigido; Sunshine lo captura antes, en «Remote Audio»). mstsc sí lo reproduce y
   se silencia su sesión de audio (`AudioSessionMuter`).
